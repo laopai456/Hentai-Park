@@ -38,6 +38,7 @@
 | 启动入口 | `clients/web/start-web.bat`（开发调试用 `dev-web.bat`） |
 | 出站代理 | 本机 0dcloud 代理内核（`.env` 的 `WEB_HTTP_PROXY` 指向其本地端口） |
 | 0dcloud 域名清单 | [代理排障记录](PROXY_TROUBLESHOOTING.md) 与 [proxy_domains.txt](proxy_domains.txt)，均已入库，重装 0dcloud 后照单恢复 |
+| 外网访问 | Tailscale 隧道，见「六、外网访问」 |
 
 ---
 
@@ -84,7 +85,30 @@
 
 ---
 
-## 六、相关文档
+## 六、外网访问（Tailscale）
+
+2026-12-15 配置并通过手机真机验证。外网设备与本机组成 Tailscale 网络（WireGuard 隧道）；对实例而言这就是一次「直连私网地址」，纯 HTTP 即可，无需 HTTPS、反向代理或改 `.env`——实例的直连地址检查本来就放行 Tailscale 所用的 `100.64.0.0/10`（见[部署说明](../clients/web/DEPLOYMENT.md)「选择网络边界」）。
+
+| 项目 | 值 |
+| --- | --- |
+| 组网 | Tailscale，Windows 服务名 `Tailscale`，开机自启 |
+| 本机隧道地址 | 用 `tailscale ip -4` 查询（当前 `100.106.19.5`，重装或重新登录后可能变化） |
+| 外网访问地址 | `http://<本机隧道地址>:8787`，凭据用 `.env` 的 `AUTH_TOKEN`（各地址独立登录一次） |
+| 防火墙 | 入站规则「HentaiPark Web 8787 (Tailscale only)」，仅放行 `100.64.0.0/10`，局域网与公网不受影响 |
+| 无人值守 | 已执行 `tailscale set --unattended`，注销桌面后隧道保持在线（验证方法：注销 Windows 后用手机访问） |
+
+重装 Windows 或换机后，除正文的恢复步骤外，重建外网访问：
+
+```powershell
+winget install --id Tailscale.Tailscale --silent
+tailscale login        # 浏览器完成登录后执行下一句
+tailscale set --unattended
+New-NetFirewallRule -DisplayName 'HentaiPark Web 8787 (Tailscale only)' -Direction Inbound -Protocol TCP -LocalPort 8787 -RemoteAddress 100.64.0.0/10 -Action Allow -Profile Any
+```
+
+日常使用没有启动顺序要求：Tailscale 随系统自启，实例手动启动（见第三节），两者独立；手机端保持 Tailscale 开关 ON，Safari 直接开地址即可。打不开时按序排查：手机 Tailscale 是否在线 → 本机实例是否在跑（8787 是否监听）→ 防火墙规则是否还在。
+
+## 七、相关文档
 
 - [Web 部署（Compose / NAS / HTTPS）](../clients/web/DEPLOYMENT.md)
 - [Web 本机运行说明](../clients/web/README.md)
