@@ -962,6 +962,8 @@ export function ReaderPage({
   const [media, setMedia] = useState<HTMLMediaElement | null>(null);
   const [token, setToken] = useState<string>();
   const [tokenAttempt, setTokenAttempt] = useState(0);
+  // 自动重取授权的预算：每次成功起播后补满，让源站 CDN 的短抖动在观看全程自愈。
+  const [tokenRetryBudget, setTokenRetryBudget] = useState(5);
   const [mediaError, setMediaError] = useState<string>();
   const [saveError, setSaveError] = useState<string>();
   const [localPage, setLocalPage] = useState<{ key: string; page: number }>();
@@ -1103,13 +1105,20 @@ export function ReaderPage({
   }, [grant.token, grant.error]);
 
   useEffect(() => {
-    if (!mediaError || tokenAttempt >= 2) return;
+    if (!media) return;
+    const arm = () => setTokenRetryBudget(5);
+    media.addEventListener('playing', arm);
+    return () => media.removeEventListener('playing', arm);
+  }, [media]);
+  useEffect(() => {
+    if (!mediaError || tokenRetryBudget <= 0) return;
     const timer = setTimeout(() => {
       if (media && media.currentTime > 0) resumePosition.current = media.currentTime;
       setTokenAttempt((value) => value + 1);
-    }, 500 * 2 ** tokenAttempt);
+      setTokenRetryBudget((value) => value - 1);
+    }, Math.min(8000, 500 * 2 ** tokenAttempt));
     return () => clearTimeout(timer);
-  }, [mediaError, tokenAttempt, media]);
+  }, [mediaError, tokenAttempt, media, tokenRetryBudget]);
 
   const reader = state.data;
   const novelOffset = useRef(0);
