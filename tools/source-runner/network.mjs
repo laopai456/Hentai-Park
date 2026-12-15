@@ -1,9 +1,13 @@
 import http from 'node:http';
 import https from 'node:https';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {lookup} from 'node:dns/promises';
 import {isIP} from 'node:net';
 import {Readable} from 'node:stream';
 import {createGunzip, createInflate, createBrotliDecompress} from 'node:zlib';
+import {fetch as undiciFetch, ProxyAgent} from 'undici';
 
 function blocked() {
   return Object.assign(new Error('访问受限'), {code: 'BLOCKED'});
@@ -77,10 +81,33 @@ const decoders = new Map([['gzip', createGunzip], ['deflate', createInflate], ['
 const redirectHeaders = new Set(['accept', 'accept-language', 'user-agent', 'range', 'cache-control', 'pragma']);
 const redirectStatus = new Set([301, 302, 303, 307, 308]);
 
+// —— 测试通道默认出站走代理，不直连 ——
+// 代理取 WEB_HTTP_PROXY > HTTPS_PROXY > HTTP_PROXY，都没有时静默回读仓库 clients/web/.env（值只使用，从不打印）。
+// 设 WEB_HTTP_PROXY=''（空值）可显式禁用；没有可用代理时保持直连。pinned（connectAddress）请求保留直连语义。
+const harnessProxy = (() => {
+  const fromEnv = process.env.WEB_HTTP_PROXY ?? process.env.HTTPS_PROXY ?? process.env.HTTP_PROXY;
+  if (fromEnv !== undefined) return fromEnv.trim();
+  try {
+    const file = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'clients', 'web', '.env'), 'utf8');
+    const m = file.match(/^\s*WEB_HTTP_PROXY\s*=\s*(.+?)\s*$/m);
+    if (m && !m[1].startsWith('#')) return m[1].replace(/^["']|["']$/g, '').trim();
+  } catch { /* 无 .env 时忽略 */ }
+  return '';
+})();
+const proxyDispatcher = harnessProxy === '' ? undefined : new ProxyAgent(harnessProxy);
+
 // 把已核准的地址交给实际套接字。Host、TLS SNI 和证书验证继续使用原域名。
 async function requestHop(url, method, headers, body, signal, pinned) {
   const host = url.hostname.replace(/^\[|\]$/g, '');
   const literal = isIP(host);
+  // 代理模式：CONNECT 隧道、TLS 与证书校验交给 undici ProxyAgent；目标解析在代理侧完成。
+  if (proxyDispatcher && pinned == null && !literal && url.protocol === 'https:') {
+    signal.throwIfAborted();
+    return undiciFetch(url, {
+      method, headers: Object.fromEntries(headers), body,
+      dispatcher: proxyDispatcher, redirect: 'manual', signal,
+    });
+  }
   let addresses;
   if (pinned != null) {
     if (literal || url.protocol !== 'https:' || url.port || isIP(pinned) !== 4 || !publicAddress(pinned, false)) throw blocked();
