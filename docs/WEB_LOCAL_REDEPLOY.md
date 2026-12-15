@@ -1,0 +1,91 @@
+# Web 本机部署重装速查
+
+[返回项目首页](../README.md)
+
+> 生成时间：2026-12-15
+> 目的：Windows 重装或换机后跳过踩坑，直接恢复 Web 本机实例。
+> 部署形态：`clients/web` 源码启动（本机模式 `WEB_SESSION_MODE=local`），数据与密钥全部保存在本机，不使用 Docker。
+
+---
+
+## 一、结论先行
+
+重装后恢复只需五步：装工具链 → 拉代码 → 构建三连 → 放回三样备份 → 双击 `start-web.bat`。
+
+**重装前必须备份的三样东西**（全部被 Git 忽略、不在仓库里，重装即丢）：
+
+| 备份项 | 位置 | 内容 |
+| --- | --- | --- |
+| 实例配置 | `clients/web/.env` | `AUTH_TOKEN`、出站代理等本机配置 |
+| 数据目录 | `clients/web/data/` | SQLite、站点登录状态、下载、插件、自动备份 |
+| 实例密钥 | `~/.hentai-park/web-keys/` | `park-data.key`（数据加密密钥）与 `auth-token.txt` |
+
+**密钥红线**：`park-data.key` 丢失后，已加密的站点私有数据、Cookie 和会话无法解密，没有补救手段。登录用的 `AUTH_TOKEN` 只是实例凭据，不能替代加密密钥（详见 [DEPLOYMENT.md §先准备卷外密钥](../clients/web/DEPLOYMENT.md#先准备卷外密钥)）。
+
+**不需要备份**：`node_modules/`、`apps/*/dist/`、`*.tsbuildinfo`——重装后由构建重建。
+
+---
+
+## 二、版本与路径速查
+
+| 用途 | 值 |
+| --- | --- |
+| 仓库 | `C:\Users\w\Hentai-Park`（重装后从 origin 重新克隆） |
+| Node.js | 24.22.3+（24.x LTS，见 `clients/web/.nvmrc`） |
+| pnpm | 10.33.2 |
+| Rust / C 工具链 | rustup + MSVC C++ Build Tools |
+| 访问地址 | `http://127.0.0.1:8787` |
+| 启动入口 | `clients/web/start-web.bat`（开发调试用 `dev-web.bat`） |
+| 出站代理 | 本机 0dcloud 代理内核（`.env` 的 `WEB_HTTP_PROXY` 指向其本地端口） |
+| 0dcloud 域名清单 | [代理排障记录](PROXY_TROUBLESHOOTING.md) 与 [proxy_domains.txt](proxy_domains.txt)，均已入库，重装 0dcloud 后照单恢复 |
+
+---
+
+## 三、恢复步骤
+
+1. **装工具链**：Node.js 24.22.3+、pnpm 10.33.2、rustup 与 MSVC C++ Build Tools。
+2. **拉代码**：从 origin 克隆仓库到原路径。
+3. **构建**（在 `clients/web` 下按顺序执行）：
+
+   ```powershell
+   pnpm install --frozen-lockfile
+   pnpm build
+   pnpm --filter @hentai-park/browser-worker exec playwright install chromium
+   ```
+
+4. **放回备份**：`.env` 放回 `clients/web/`，`data/` 放回 `clients/web/`，`web-keys/` 放回 `~/.hentai-park/`。务必在首次启动之前放回，避免启动时生成新密钥填进目录。
+5. **启动**：双击 `clients/web/start-web.bat`，浏览器打开 `http://127.0.0.1:8787`，输入 `AUTH_TOKEN` 解锁。首次启动会安装内置插件，稍慢属正常。
+
+---
+
+## 四、`.env` 本实例用到的键
+
+完整模板见 `clients/web/.env.example`，`start` / `dev` 脚本通过 `node --env-file-if-exists=.env` 自动加载。本实例在模板默认值之外设置了：
+
+| 键 | 值（占位） | 作用 |
+| --- | --- | --- |
+| `WEB_SESSION_MODE` | `local` | 本机模式：仅监听回环，默认无需登录 |
+| `AUTH_TOKEN` | `openssl rand -hex 32` 生成，勿入库 | 应用锁/实例凭据，重装后凭它解锁 |
+| `WEB_HTTP_PROXY` | `http://127.0.0.1:<代理端口>` | 出站 HTTP(S) CONNECT 代理，TLS 主机与证书校验保持开启 |
+| `WEB_HTTP_PROXY_ALLOW_LOCAL` | `true` | 允许本地回环代理，不设则本地代理地址被拒绝 |
+
+其余键沿用 `.env.example` 默认值（`HOST=127.0.0.1`、`PORT=8787`、`DATA_DIR=./data`、`WEB_DATA_KEY_FILE` 留空）。
+
+---
+
+## 五、踩坑记录
+
+- **源站 `SecureConnectionError`**：不是代理不通，也不是站点挂了，而是源站域名被 DNS 污染后按国内假 IP 直连。完整判据与 0dcloud 自定义代理域名清单见[代理排障记录](PROXY_TROUBLESHOOTING.md)；Web 端出站另需 `.env` 的 `WEB_HTTP_PROXY` 指向同一代理内核。
+- **本地代理被拒**：`WEB_HTTP_PROXY` 指向回环或私网地址时，必须同时设 `WEB_HTTP_PROXY_ALLOW_LOCAL=true`。
+- **启动报 `INVALID_AUTH_TOKEN`**：`AUTH_TOKEN` 缺失、过短或仍是示例值。用 `openssl rand -hex 32` 重新生成，并保持与 `~/.hentai-park/web-keys/auth-token.txt` 一致。
+- **密钥与数据必须成对恢复**：只恢复 `data/` 不恢复 `web-keys/park-data.key`（或反之），旧站点会话与加密数据都无法读取。两处必须来自同一实例。
+- **勿删 `data/`**：本机模式没有独立数据卷，删目录等于清空书库、进度与站点登录（Docker 部署对应"勿 `docker compose down -v`"）。
+- **8787 端口冲突**：`start-web.bat` 会询问是否终止 `dev-web` 启动的旧服务，或改用随机可用端口；浏览器打不开时先看服务终端显示的实际地址。
+
+---
+
+## 六、相关文档
+
+- [Web 部署（Compose / NAS / HTTPS）](../clients/web/DEPLOYMENT.md)
+- [Web 本机运行说明](../clients/web/README.md)
+- [代理排障记录](PROXY_TROUBLESHOOTING.md)
