@@ -1,4 +1,5 @@
-import { api, type Source } from './api.js';
+import { api, ApiError, type Source } from './api.js';
+import { judgeProbeOutcome, recordReachability } from './site-reachability.js';
 
 let elapsed: ReadonlyMap<string, number> | undefined;
 
@@ -25,11 +26,21 @@ export async function measureSiteResponseTimes(sources: Source[], signal: AbortS
       try {
         const response = await api.discovery({source: site.source, refresh: true, limit: 1},
           AbortSignal.any([signal, AbortSignal.timeout(8000)]));
-        if (response.sources.some((source) => source.source === site.source && source.status === 'ready')) {
+        const row = response.sources.find((source) => source.source === site.source);
+        // 可达性的 at 用墙钟时间（TTL 判断），耗时才用 performance.now()。
+        const probedAt = Date.now();
+        if (row?.status === 'ready') {
           result.set(site.source, Math.round(performance.now() - started));
+          recordReachability([[site.source, judgeProbeOutcome({ok: true}, probedAt)]]);
+        } else {
+          // 服务端对全失败的源直接抛错，能走到这里的失败行属于防御分支。
+          recordReachability([[site.source, judgeProbeOutcome({ok: false, code: row?.code}, probedAt)]]);
         }
-      } catch {
+      } catch (reason) {
         signal.throwIfAborted();
+        // 8 秒超时或网络异常：非 ApiError 统一记为 NETWORK，供可达性灰置使用。
+        recordReachability([[site.source, judgeProbeOutcome(
+          {ok: false, code: reason instanceof ApiError ? reason.code : 'NETWORK'}, Date.now())]]);
       }
       progress(++done, sites.length);
     }

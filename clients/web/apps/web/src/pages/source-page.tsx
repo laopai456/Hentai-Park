@@ -22,6 +22,7 @@ import { SourceManagement } from '../source-management.js';
 // 仅为当前目录请求失败的分页提供原地验证与恢复。
 import { ReadVerification } from '../source-login-controls.js';
 import { SourcePackageControls } from '../source-packages-controls.js';
+import { ensureFreshReachability, isSourceLoginBlocked, isSourceUnreachable, probeSource, useSiteReachabilityVersion } from '../site-reachability.js';
 import { WorkCard, WorkGrid } from '../shared/work-card.js';
 
 /** Parses pasted Cookie strings (`k=v; k2=v2`), `Cookie:` HTTP headers, Netscape cookies, or JSON into a clean Record. */
@@ -815,6 +816,8 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState<ReviewSource>();
+  // 探测结果更新时重渲染列表中的“无法访问”标注。
+  useSiteReachabilityVersion();
 
   const prepare = async (event: FormEvent) => {
     event.preventDefault();
@@ -915,11 +918,29 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
         />
       ) : null}
       {message ? <p role="status">{message}</p> : null}
+      <div className="action-row">
+        <button
+          type="button"
+          className="chip"
+          disabled={busy || !state.data?.length}
+          onClick={() => {
+            setBusy(true);
+            void ensureFreshReachability(
+              (state.data ?? []).map((item) => item.source),
+              { force: true },
+            ).finally(() => setBusy(false));
+          }}
+        >
+          {t('重新检测全部')}
+        </button>
+      </div>
       <StateView loading={state.loading} error={state.error} empty={!state.loading && !state.error && !state.data?.length}>
         <ul className="chapter-list">
           {state.data?.map((item) => {
             const href = '/source/' + encodeURIComponent(item.source);
             const name = String(item.manifest?.name ?? item.source);
+            const unreachable = item.installed !== false && isSourceUnreachable(item.source);
+            const loginBlocked = item.installed !== false && isSourceLoginBlocked(item.source);
             return (
               <li key={item.source}>
                 <a href={href} onClick={(event) => navigateClick(event, navigate, href)}>
@@ -927,18 +948,32 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
                 </a>
                 <div className="action-row" style={{ margin: 0 }}>
                   <span className="chapter-state">
-                    {item.installed === false ? t('未安装') : item.enabled ? t('已启用') : t('已停用')} ·{' '}
+                    {item.installed === false ? t('未安装') : item.enabled ? t('已启用') : t('已停用')}
+                    {unreachable ? ' · ' + t('无法访问') : loginBlocked ? ' · ' + t('需要登录') : ''} ·{' '}
                     {String(item.manifest?.version ?? '')}
                   </span>
                   {item.installed !== false ? (
-                    <button
-                      type="button"
-                      className="chip danger-action"
-                      disabled={busy}
-                      onClick={() => void uninstall(item.source, name)}
-                    >
-                      {t('卸载')}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="chip"
+                        disabled={busy}
+                        onClick={() => {
+                          setBusy(true);
+                          void probeSource(item.source).finally(() => setBusy(false));
+                        }}
+                      >
+                        {t('重新检测')}
+                      </button>
+                      <button
+                        type="button"
+                        className="chip danger-action"
+                        disabled={busy}
+                        onClick={() => void uninstall(item.source, name)}
+                      >
+                        {t('卸载')}
+                      </button>
+                    </>
                   ) : null}
                 </div>
               </li>

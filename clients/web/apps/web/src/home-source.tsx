@@ -1,6 +1,6 @@
 // 按可见性和站点配置加载发现页分区，分页与验证后的重试复用当前站点会话。
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { type ApiWork, type Source, type DiscoveryShelf } from './api.js';
+import { ApiError, type ApiWork, type Source, type DiscoveryShelf } from './api.js';
 import { Arrow, ContentShelf } from './browse-ui.js';
 import { errorMessage } from './page-ui.js';
 import { t, pluginText } from './i18n.js';
@@ -10,6 +10,7 @@ import { browseSession } from './browse-session-cache.js';
 import { navigateClick } from './app/app-context.js';
 // 在受阻站点的原列表位置验证并重读失败的分页。
 import { ReadVerification } from './source-login-controls.js';
+import { isSourceLoginBlocked, isSourceUnreachable, isUnreachableCode, judgeProbeOutcome, recordReachability, useSiteReachabilityVersion } from './site-reachability.js';
 
 /** Each displayed source owns its request and cursor, just as an Android feed session does. */
 export function HomeSource({ source, visible, directory, hiddenWorks = false, saving = false, onToggleHidden, navigate, renderItem }: {
@@ -27,6 +28,12 @@ export function HomeSource({ source, visible, directory, hiddenWorks = false, sa
   const identity = JSON.stringify([source.source,source.updatedAt,source.enabled,source.installed,source.manifest,feed,filters]);
   const session = useMemo(() => browseSession(source,feed,filters),[identity]);
   const snapshot = useSyncExternalStore(session.subscribe,session.getSnapshot);
+  // 探测失败的源灰置全部入口；登录类提示「需要登录」，其余提示「无法访问」；限流/验证等临时门槛不灰。
+  useSiteReachabilityVersion();
+  const unreachable = isSourceUnreachable(source.source);
+  const loginBlocked = isSourceLoginBlocked(source.source);
+  const blocked = unreachable || loginBlocked;
+  const blockedHint = unreachable ? t('无法访问') : loginBlocked ? t('需要登录') : undefined;
   const {pages,loading,error} = snapshot;
   const hasPages = pages.length > 0;
   const canLoad = prefs.ready && !directory && !hiddenWorks && (manifest.capabilities as Record<string,unknown> | undefined)?.feed === true && !!feed;
@@ -53,6 +60,19 @@ export function HomeSource({ source, visible, directory, hiddenWorks = false, sa
   useEffect(() => {
     if (activated && visible && canLoad && !error) void session.load();
   }, [activated, visible, canLoad, session, snapshot, error]);
+  // 首屏加载失败且属无法访问（解析失败/网络/需登录等非门槛类）：记入可达性，发现页随即整段隐藏，不留报错卡片。
+  // 门槛态（验证/限流）与「已有内容后的分页失败」保持原样，就地重试。
+  const staleError = useRef(error);
+  useEffect(() => {
+    if (directory || !error || pages.length) return;
+    if (error === staleError.current) {
+      // 重新显示时带着隐藏前的旧报错：不重复记账，清掉旧错按正常流程重读
+      if (isUnreachableCode(error instanceof ApiError ? error.code : 'NETWORK')) session.reset();
+      return;
+    }
+    const code = error instanceof ApiError ? error.code : 'NETWORK';
+    if (isUnreachableCode(code)) recordReachability([[source.source, judgeProbeOutcome({ok:false, code}, Date.now())]]);
+  }, [directory, error, pages.length, source.source, session]);
   useLayoutEffect(() => {
     if (!visible || !canLoad) return;
     const track = root.current?.querySelector<HTMLElement>('.shelf-carousel:not(.home-skeleton-carousel) .shelf-track');
@@ -87,11 +107,13 @@ export function HomeSource({ source, visible, directory, hiddenWorks = false, sa
   const shelf: DiscoveryShelf = {key:source.source,source:source.source,feedKey:feed,title:name,items};
   const nextCursor = pages.at(-1)?.page.nextCursor;
   const loadNext = useCallback(() => { if (nextCursor) void session.load(true); }, [nextCursor,session]);
-  if(directory)return <a className="source-directory-card" href={href} hidden={!visible} onClick={event=>{if(event.button===0&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();navigate(href);}}}><span>{name}</span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m9 5 7 7-7 7"/></svg></a>;
+  if(directory)return <a className={blocked?'source-directory-card unreachable':'source-directory-card'} href={href} hidden={!visible} title={blockedHint} aria-disabled={blocked||undefined} onClick={event=>{if(blocked){event.preventDefault();return;}if(event.button===0&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();navigate(href);}}}><span>{name}</span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m9 5 7 7-7 7"/></svg></a>;
+  if(unreachable)return null; // 无法访问的源在发现页不占位
   return <section ref={root} hidden={!visible} className="source-shelves" data-home-source={source.source} aria-busy={loading}>
-    <div className="section-header source-heading"><h2><a href={href} onClick={event => {if(event.button===0&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();navigate(href);}}}>{name}</a></h2><div className="source-heading-actions">
-      {albumHref && <a href={albumHref} onClick={event => navigateClick(event, navigate, albumHref)}>{t('打开相册')}</a>}
-      {!directory && (manifest.capabilities as Record<string,unknown> | undefined)?.feed === true && onToggleHidden ? <button className="source-visibility" disabled={saving} aria-pressed={hiddenWorks} aria-label={t(hiddenWorks ? '显示该站点的作品并自动加载' : '隐藏该站点的作品并停止自动加载')} title={t(hiddenWorks ? '显示该站点的作品并自动加载' : '隐藏该站点的作品并停止自动加载')} onClick={onToggleHidden}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{hiddenWorks?<path d="m3 3 18 18"/>:null}</svg></button>:null}<a href={href} onClick={event => {if(event.button===0&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();navigate(href);}}}>{t('进入站点')}</a></div></div>
+    <div className="section-header source-heading"><h2><a href={href} className={blocked?'unreachable':undefined} title={blockedHint} aria-disabled={blocked||undefined} onClick={event => {if(blocked){event.preventDefault();return;}if(event.button===0&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();navigate(href);}}}>{name}</a></h2><div className="source-heading-actions">
+      {blockedHint && <span className="unreachable-chip">{blockedHint}</span>}
+      {albumHref && <a href={albumHref} className={blocked?'unreachable':undefined} title={blockedHint} aria-disabled={blocked||undefined} onClick={event => {if(blocked){event.preventDefault();return;}navigateClick(event, navigate, albumHref);}}>{t('打开相册')}</a>}
+      {!directory && (manifest.capabilities as Record<string,unknown> | undefined)?.feed === true && onToggleHidden ? <button className="source-visibility" disabled={saving} aria-pressed={hiddenWorks} aria-label={t(hiddenWorks ? '显示该站点的作品并自动加载' : '隐藏该站点的作品并停止自动加载')} title={t(hiddenWorks ? '显示该站点的作品并自动加载' : '隐藏该站点的作品并停止自动加载')} onClick={onToggleHidden}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{hiddenWorks?<path d="m3 3 18 18"/>:null}</svg></button>:null}<a href={href} className={blocked?'unreachable':undefined} title={blockedHint} aria-disabled={blocked||undefined} onClick={event => {if(blocked){event.preventDefault();return;}if(event.button===0&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();navigate(href);}}}>{t('进入站点')}</a></div></div>
     {canLoad ? <>
       {pages.length ? <ContentShelf shelf={shelf} heading={false} local navigate={navigate} renderItem={renderItem} onReachEnd={visible && nextCursor && !loading && !error ? loadNext : undefined} /> : null}
       {!pages.length && (!activated || loading) ? <HomeShelfSkeleton mediaKind={manifest.isPlayable === true ? 'video' : manifest.type === 'article' ? 'article' : 'comic'} /> : null}

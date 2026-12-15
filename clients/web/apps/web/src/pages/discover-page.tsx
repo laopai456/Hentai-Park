@@ -7,6 +7,7 @@ import { clearBrowseSessions } from '../browse-session-cache.js';
 import { clearCoverImages } from '../cover-image.js';
 import { HomeSourcePicker, useHomePreferences } from '../home-preferences.js';
 import { siteResponseTimes } from '../site-speed.js';
+import { ensureFreshReachability, isSourceUnreachable, judgeProbeOutcome, recordReachability, useSiteReachabilityVersion } from '../site-reachability.js';
 import { HomeSource } from '../home-source.js';
 import { t } from '../i18n.js';
 import { PageHeader, errorMessage, useAsync, useServerVersion } from '../page-ui.js';
@@ -15,6 +16,18 @@ import { SearchBox } from '../shared/search-combobox.js';
 import { WorkCard } from '../shared/work-card.js';
 import { isWorkBlocked } from '@hentai-park/domain-model';
 import { DiscoveryTranslation, useDiscoveryTranslation } from '../discovery-translation.js';
+
+// 发现页会渲染推荐货架的源（目录模式另算）：非工具类，且当前分区或源本身提供推荐/订阅。
+const isFeedSource = (item: Source, category?: string) => {
+  const manifest = item.manifest ?? {};
+  const capabilities = manifest.capabilities as Record<string, unknown> | undefined;
+  return (
+    !manifest.metadataOnly &&
+    !manifest.rankingOnly &&
+    !manifest.reverseSearchOnly &&
+    (Boolean(category) || capabilities?.feed === true || capabilities?.subscription === true)
+  );
+};
 
 export function DiscoverPage({
   navigate,
@@ -223,6 +236,12 @@ export function DiscoverPage({
     return !item.manifest?.metadataOnly && cap?.search === true;
   });
 
+  // 进入发现页后补测可达性过期/缺失的源，结果驱动各入口的“无法访问”灰置。
+  const reachabilityKeys = enabled.map((item) => item.source).join('|');
+  useEffect(() => { void ensureFreshReachability(reachabilityKeys ? reachabilityKeys.split('|') : []); }, [reachabilityKeys]);
+  // 可达性记录变化时重算下方「无法访问的源不显示」的过滤。
+  useSiteReachabilityVersion();
+
   const search = (query: string) => {
     const next = new URLSearchParams({ q: query });
     if (category) next.set('category', category);
@@ -240,6 +259,10 @@ export function DiscoverPage({
       clearBrowseSessions();
       clearCoverImages();
       setRetries((v) => v + 1);
+      // 本次刷新的每源结果同时作为可达性信号：ready 记可达，失败按错误码记录。
+      const probedAt = Date.now();
+      recordReachability(result.sources.map((row) => [row.source, judgeProbeOutcome(
+        {ok: row.status === 'ready', code: row.status === 'ready' ? undefined : row.code}, probedAt)]));
       if (result.sources.some(source => source.status === 'error')) showToast(t('部分站点暂不可用'), 'danger');
       else showToast(t('已刷新推荐内容'), 'success');
     } catch (error) {
@@ -255,6 +278,9 @@ export function DiscoverPage({
   const reverseAvailable = enabled.some(
     (item) => (item.manifest?.capabilities as Record<string, unknown> | undefined)?.reverseSearch === true,
   );
+  // 无法访问的源在发现页整段不显示（恢复入口在站点管理页「重新检测」）；全部如此时给空状态，不留一片空白。
+  const feedSources = selectedSources.filter((item) => isFeedSource(item, category));
+  const allFeedsUnreachable = !sitesOnly && feedSources.length > 0 && feedSources.every((item) => isSourceUnreachable(item.source));
 
   const domainNav = (
     <nav className="domain-nav" aria-label={t('内容领域')}>
@@ -628,14 +654,7 @@ export function DiscoverPage({
           if (sitesOnly) {
             return !item.manifest?.metadataOnly && !item.manifest?.rankingOnly && !item.manifest?.reverseSearchOnly;
           }
-          const manifest = item.manifest ?? {};
-          const capabilities = manifest.capabilities as Record<string, unknown> | undefined;
-          return (
-            !manifest.metadataOnly &&
-            !manifest.rankingOnly &&
-            !manifest.reverseSearchOnly &&
-            (Boolean(category) || capabilities?.feed === true || capabilities?.subscription === true)
-          );
+          return isFeedSource(item, category) && !isSourceUnreachable(item.source);
         });
         if (!domainSources.length) return null;
         const open = Boolean(category || sitesOnly || expanded.includes(value));
@@ -693,6 +712,14 @@ export function DiscoverPage({
       {!sources.loading && !sources.error && !selectedSources.length ? (
         <>
           <EmptyState title={t('当前范围没有启用的站点')} detail={t('前往站点管理，安装或启用内容来源')} />
+          <a className="primary-link" href="/sources" onClick={(event) => navigateClick(event, navigate, '/sources')}>
+            {t('管理站点')}
+          </a>
+        </>
+      ) : null}
+      {allFeedsUnreachable ? (
+        <>
+          <EmptyState title={t('当前范围的站点暂时无法访问')} detail={t('可在站点管理中重新检测')} />
           <a className="primary-link" href="/sources" onClick={(event) => navigateClick(event, navigate, '/sources')}>
             {t('管理站点')}
           </a>

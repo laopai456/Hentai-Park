@@ -6,6 +6,7 @@ import { CoverImage } from './cover-image.js';
 import { preferenceKey, rankingSearchChoices, rankingTarget, RankingSearchPicker, searchDestination } from './ranking-search.js';
 import { usePreferences } from './preferences.js';
 import { pluginText, t } from './i18n.js';
+import { isSourceLoginBlocked, isSourceUnreachable, useSiteReachabilityVersion } from './site-reachability.js';
 
 function message(error: unknown) {
   return error instanceof ApiError
@@ -72,6 +73,8 @@ export function RankingsPage({ search, navigate }: { search: string; navigate: (
   const [draftBoard, setDraftBoard] = useState(board);
   const [draftOptions, setDraftOptions] = useState(options);
   const [revision, setRevision] = useState(0);
+  // 可达性结果更新时重渲染下拉中的禁用态。
+  useSiteReachabilityVersion();
 
   useEffect(() => {
     const changed = () => setRevision((value) => value + 1);
@@ -240,11 +243,16 @@ export function RankingsPage({ search, navigate }: { search: string; navigate: (
             }}
           >
             <option value="">{t('选择站点')}</option>
-            {eligible.map((item) => (
-              <option key={item.source} value={item.source}>
-                {pluginText(item.manifest ?? {}, String(item.manifest?.name ?? item.source))}
-              </option>
-            ))}
+            {eligible.map((item) => {
+              const dead = isSourceUnreachable(item.source) || isSourceLoginBlocked(item.source);
+              const hint = isSourceUnreachable(item.source) ? t('无法访问') : t('需要登录');
+              return (
+                <option key={item.source} value={item.source} disabled={dead}>
+                  {pluginText(item.manifest ?? {}, String(item.manifest?.name ?? item.source))}
+                  {dead ? '（' + hint + '）' : ''}
+                </option>
+              );
+            })}
           </select>
         </label>
         <label>

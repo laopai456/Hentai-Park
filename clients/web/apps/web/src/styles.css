@@ -850,3 +850,8 @@ html:has(.session-gate), body:has(.session-gate) { min-height: 100%; overflow: h
   .session-gate { min-height: 100svh; padding: 16px; overflow: visible; }
   .session-gate .session-panel, .session-gate:not(:has(.onboarding-steps)) .session-panel, .session-gate:has(form) .session-panel { width: 100%; min-height: 0; max-height: none; aspect-ratio: auto; padding: 28px 24px; }
 }
+
+/* 探测判定无法访问的源：置灰并禁点；状态不只靠颜色表达，配合 title/aria 与文字徽标。 */
+.unreachable { opacity: .45; }
+a.unreachable[aria-disabled='true'] { cursor: not-allowed; }
+.unreachable-chip { display: inline-block; margin-left: 8px; padding: 1px 8px; border: 1px solid var(--control-border); border-radius: 999px; color: var(--browse-muted); font-size: 12px; font-weight: 600; }

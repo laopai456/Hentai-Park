@@ -640,7 +640,7 @@ export const api = {
     params: { limit?: number; cursor?: string; source?: string; category?: string; categories?: string; refresh?: boolean } = {},
     signal?: AbortSignal,
   ) =>
-    request<ApiEnvelope<ApiWork> & { shelves: DiscoveryShelf[]; sources: Array<{source: string; status: string}> }>(
+    request<ApiEnvelope<ApiWork> & { shelves: DiscoveryShelf[]; sources: Array<{source: string; status: string; code?: string}> }>(
       '/api/v1/discovery' + query({ ...params, refresh: params.refresh ? 'true' : undefined }),
       { signal },
     ),
