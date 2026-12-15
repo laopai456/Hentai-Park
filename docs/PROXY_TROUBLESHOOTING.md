@@ -270,6 +270,10 @@ node test/check-connectivity.mjs
 # 只查若干域名
 node test/check-connectivity.mjs --hosts aihuangdou.com,18comic.vip
 
+# 匿名输出（AI 协助排障时推荐）：域名以 h001… 别名显示，
+# 对照表写 test/connectivity-map.json，本地留存、勿粘贴进对话
+node test/check-connectivity.mjs --anon
+
 # 补充已知污染 IP（如案例一的 183.192.65.101），逐行写入 test/known_bad_ips.txt
 ```
 
@@ -284,3 +288,11 @@ node test/check-connectivity.mjs --hosts aihuangdou.com,18comic.vip
 | `known-bad-ip` | 命中 `test/known_bad_ips.txt` | 确认后加入代理清单 |
 
 原则：诊断连通性时，日志按字段过滤（`site/action/code/reason/host`），抓包与输出只取状态码和响应头，不输出标题、正文、图片。**内容不进诊断管道，维护过程就不会被敏感内容中断。**
+
+### 关于"内容审核中断"的分层
+
+| 层 | 触发源 | 能否本地避免 | 做法 |
+| --- | --- | --- | --- |
+| 站点内容 | 标题、正文、图片进入诊断输出 | 能 | 本脚本结构上不读正文；日志按字段过滤 |
+| 会话敏感串 | 域名清单、作品名等在对话中反复出现 | 能降低 | `--anon` 匿名输出；引用文件路径而非回显内容；对照表不粘贴进对话 |
+| 服务商审核 | 模型 API 对整段输入/输出评分（如错误码 1301） | 不能关闭 | 高密度内容核对留在本地脚本完成，对话只谈判定与数量；持续干扰时考虑换策略匹配的模型或供应商 |
