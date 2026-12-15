@@ -299,6 +299,8 @@ html[data-theme='dark'] .collection-tag { background: #193a66; color: #b9d4fa; }
 .reader-kind-voice, .reader-kind-video, .reader-kind-article { min-height: 0; }
 .reader-canvas .media-stage { width: 100%; max-width: 1100px; min-width: 0; padding: 0; color: var(--browse-text); background: transparent; }
 .media-stage video { width: 100%; max-height: 76dvh; object-fit: contain; background: #000; }
+/* 竖屏视频按视口高度约束：媒体面默认按容器宽度铺满，竖屏内容会被撑出数倍视口高度。 */
+.reader-canvas .media-stage .media-surface[data-portrait='true'] { width: auto; max-width: 100%; height: 76dvh; }
 .media-stage audio { width: 100%; max-width: 720px; }
 .media-stage h1, .reader-heading { font-size: 1.25rem; line-height: 1.5; color: #f3f6fb; overflow-wrap: anywhere; }
 .media-stage .reader-controls { margin-top: 16px; }
