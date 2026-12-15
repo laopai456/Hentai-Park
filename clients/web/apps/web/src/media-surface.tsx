@@ -23,7 +23,13 @@ export function MediaSurface({children,settings,audio=false,title,artwork,subtit
   return()=>{events.forEach(name=>element.removeEventListener(name,update));element.removeEventListener('seeked',settled);element.removeEventListener('error',failed);targetRef.current=null;element.controls=true;clearTimeout(hold.current);if(previousRate.current!==undefined)element.playbackRate=previousRate.current;};
  },[media,native]);
  useEffect(()=>{const cancel=()=>cancelHold();window.addEventListener('blur',cancel);document.addEventListener('visibilitychange',cancel);return()=>{window.removeEventListener('blur',cancel);document.removeEventListener('visibilitychange',cancel);};},[media]);
- const toggle=()=>{if(!media)return;setError('');if(media.paused)void media.play().catch(()=>setError(t('播放未能开始，请重试。')));else media.pause();};
+ const toggle=()=>{if(!media)return;setError('');if(media.paused)void media.play().catch((reason:unknown)=>{
+  const name=reason instanceof DOMException?reason.name:'';
+  if(name==='NotAllowedError'){setError(t('浏览器拦截了自动播放，请再次点击播放。'));return;}
+  const code=media.error?media.error.code:undefined;
+  const detail=[name,code?'MediaError '+code:''].filter(Boolean).join(' · ');
+  setError(t('播放未能开始，请重试。')+(detail?`（${detail}）`:''));
+ });else media.pause();};
  const seek=(value:number)=>{if(!media||!Number.isFinite(value)||!duration)return;const next=Math.max(0,Math.min(duration,value));targetRef.current=next;setTarget(next);setPosition(next);media.currentTime=next;};
  const close=()=>{setOpen(false);menuButton.current?.focus();};
  return <div ref={root} className={'media-surface'+(audio?' media-surface-audio':'')} data-native={native} data-controls-visible={audio||awake||!playing||open||focused} data-portrait={ratio!==undefined&&ratio<1} onPointerMove={reveal} onFocusCapture={event=>{setFocused(event.target.matches(':focus-visible'));reveal();}} onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node))setFocused(false);}} style={ratio?{'--media-ratio':ratio} as React.CSSProperties:undefined} tabIndex={0} aria-label={t(audio?'音声播放器':'视频播放器')} onKeyDown={event=>{

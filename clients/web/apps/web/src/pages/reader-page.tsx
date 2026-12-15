@@ -15,7 +15,7 @@ import { useMediaGrant } from '../media-grant.js';
 import { MediaSurface } from '../media-surface.js';
 import { useMediaLifecycle, useSharedState, type ProgressState } from '../native.js';
 import { NovelReader } from '../novel-reader.js';
-import { StateView, errorMessage, useAsync } from '../page-ui.js';
+import { StateView, diagnosticErrorMessage, errorMessage, useAsync } from '../page-ui.js';
 import { usePreferences } from '../preferences.js';
 import { ReadingChrome } from '../reading-chrome.js';
 import { RecordingControls } from '../recording-controls.js';
@@ -108,7 +108,7 @@ export function AuthorizedImage({
         if (live) setFallbackToken(value.token);
       })
       .catch((reason) => {
-        if (live && !abort.signal.aborted) setError(errorMessage(reason));
+        if (live && !abort.signal.aborted) setError(diagnosticErrorMessage(reason));
       });
     return () => {
       live = false;
@@ -221,7 +221,7 @@ function AuthorizedTrack({
       .mediaToken(track.mediaAuthorization, abort.signal)
       .then((value) => setToken(value.token))
       .catch((error) => {
-        if (!abort.signal.aborted) failure.current(track.label + '：' + errorMessage(error));
+        if (!abort.signal.aborted) failure.current(track.label + '：' + diagnosticErrorMessage(error));
       });
     return () => abort.abort();
   }, [track.mediaAuthorization, generation, selected]);
@@ -712,7 +712,7 @@ export function ReaderContent({
     };
   }, [playback, token, formatHint, reader.format]);
 
-  const onMediaError = () => setMediaError(t('媒体加载失败，请重试播放。'));
+  const onMediaError = () => { const code = mediaRef.current?.error?.code; setMediaError(t('媒体加载失败，请重试播放。') + (code ? `（MediaError ${code}）` : '')); };
   const fullscreen = () => {
     const target = mediaRef.current?.requestFullscreen ? mediaRef.current : document.documentElement;
     if (typeof target.requestFullscreen !== 'function') {

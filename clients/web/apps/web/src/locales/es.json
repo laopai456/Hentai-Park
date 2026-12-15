@@ -1832,6 +1832,7 @@
   "内容管理工作台": "Espacio de gestión de contenido",
   "确认": "Confirmar",
   "播放未能开始，请重试。": "No se pudo iniciar la reproducción. Inténtalo de nuevo.",
+  "浏览器拦截了自动播放，请再次点击播放。": "El navegador bloqueó la reproducción automática. Vuelve a pulsar reproducir.",
   "播放位置": "Posición de reproducción",
   "后退15秒": "Retroceder 15 s",
   "前进15秒": "Avanzar 15 s",

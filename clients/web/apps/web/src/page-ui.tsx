@@ -17,6 +17,8 @@ function cacheAsync(key: string, data: unknown) {
 }
 if (typeof window !== 'undefined') window.addEventListener('hp:browse-invalidated', () => asyncCache.clear());
 export function errorMessage(error: unknown) { if (error instanceof ApiError) return error.message; return error instanceof Error ? error.message : t("无法加载内容"); }
+// 排障用：在本地化文案后附带服务器错误码，便于用户截图反馈定位问题。
+export function diagnosticErrorMessage(error: unknown) { const base = errorMessage(error); return error instanceof ApiError && error.code ? base + '（' + error.code + '）' : base; }
 
 export function useAsync<T>(load: (signal: AbortSignal) => Promise<T>, deps: React.DependencyList, releaseDiscarded?: (data: T) => void, options?: { refreshKey?: unknown; cacheKey?: string }) {
   const [attempt, setAttempt] = useState(0);

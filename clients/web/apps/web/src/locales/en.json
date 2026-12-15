@@ -1832,6 +1832,7 @@
   "内容管理工作台": "Content Management Workspace",
   "确认": "Confirm",
   "播放未能开始，请重试。": "Playback could not start. Please try again.",
+  "浏览器拦截了自动播放，请再次点击播放。": "The browser blocked autoplay. Tap play again.",
   "播放位置": "Playback position",
   "后退15秒": "Rewind 15s",
   "前进15秒": "Forward 15s",
