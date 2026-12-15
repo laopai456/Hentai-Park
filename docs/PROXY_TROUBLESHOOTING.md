@@ -256,3 +256,31 @@ nslookup aihuangdou.com
 :: 谁在监听 17891
 netstat -ano -p tcp | findstr LISTENING | findstr 17891
 ```
+
+---
+
+## 十、无内容连通性预检（2026-12-15 新增）
+
+连通性维护不需要把站点内容拉进诊断输出。`test/check-connectivity.mjs`（位于被 Git 忽略的 `test/`，重装后从 `D:\HentaiPark-backup\web-instance-2026-12-15\tools\` 取回）只输出网络层字段：DNS 解析对比、TCP/TLS 结果与延迟、HTTP 状态码。HTTP 响应在收到头之后立即断开，正文一字节不读，标题、图片、正文永不进入输出。
+
+```powershell
+# 全量域名清单（代理自动从 clients/web/.env 读取，值不回显）
+node test/check-connectivity.mjs
+
+# 只查若干域名
+node test/check-connectivity.mjs --hosts aihuangdou.com,18comic.vip
+
+# 补充已知污染 IP（如案例一的 183.192.65.101），逐行写入 test/known_bad_ips.txt
+```
+
+判定速查：
+
+| 判定 | 含义 | 动作 |
+| --- | --- | --- |
+| `需代理` | 直连失败，走代理返回 2xx/3xx | 域名加入 0dcloud 自定义代理清单 |
+| `需代理+cf拦截` | 走代理返回 401/403/429/503 或 `cf-mitigated` | 连通已通，属无感交互框架范围，不是代理问题 |
+| `fake-ip` | 系统解析到 198.18.0.0/15 等基准段 | TUN Fake-IP 接管，属常态，非污染 |
+| `dns-mismatch` / `polluted?` | 系统 DNS 与 DoH 权威答案不符 / 多域名共享同一可疑落点 IP | 按案例一流程确认污染 |
+| `known-bad-ip` | 命中 `test/known_bad_ips.txt` | 确认后加入代理清单 |
+
+原则：诊断连通性时，日志按字段过滤（`site/action/code/reason/host`），抓包与输出只取状态码和响应头，不输出标题、正文、图片。**内容不进诊断管道，维护过程就不会被敏感内容中断。**
