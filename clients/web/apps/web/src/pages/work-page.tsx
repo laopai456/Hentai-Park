@@ -475,41 +475,6 @@ export function WorkPage({
               </div>
             </section>
 
-            <section className="detail-body">
-              {work.summary?.trim() ? (
-                <details className="detail-summary" open>
-                  <summary>{t('简介')}</summary>
-                  <p className="lead">{work.summary}</p>
-                  <TranslateText text={work.summary} />
-                </details>
-              ) : null}
-
-              {hasMultipleNamespaces ? (
-                <div style={{ display: 'grid', gap: 12, marginBlock: 16 }}>
-                  {[...groupedTags.entries()].map(([ns, tags]) => (
-                    <div key={ns} style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
-                      <small className="muted" style={{ minWidth: 72, fontWeight: 600 }}>
-                        {t(NAMESPACE_LABELS[ns] ?? ns)}
-                      </small>
-                      <div className="tag-row" style={{ margin: 0, flex: 1 }}>
-                        {tags.map(renderTag)}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="tag-row">
-                  {(work.tags ?? []).map(renderTag)}
-                </div>
-              )}
-
-              <details className="detail-secondary">
-                <summary>{t('更多')}</summary>
-                {work.tags?.length ? <TagPackReminder source={source} /> : null}
-                <WorkIdentityActions key={workIdentityKey({ source, id })} title={work.title} id={id} code={work.workCode} address={work.sourceUrl} />
-              </details>
-            </section>
-
             {tagSheet}
             <CombinedTagSearch key={workIdentityKey({source,id})} tags={work.tags ?? []} maxTerms={work.tagSearchMaxTerms} maxLength={work.tagSearchMaxLength} navigate={navigate} />
 
@@ -581,6 +546,41 @@ export function WorkPage({
                 {loadMore}
               </section>
             ) : null}
+
+            <section className="detail-body">
+              {work.summary?.trim() ? (
+                <details className="detail-summary" open>
+                  <summary>{t('简介')}</summary>
+                  <p className="lead">{work.summary}</p>
+                  <TranslateText text={work.summary} />
+                </details>
+              ) : null}
+
+              {hasMultipleNamespaces ? (
+                <div style={{ display: 'grid', gap: 12, marginBlock: 16 }}>
+                  {[...groupedTags.entries()].map(([ns, tags]) => (
+                    <div key={ns} style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+                      <small className="muted" style={{ minWidth: 72, fontWeight: 600 }}>
+                        {t(NAMESPACE_LABELS[ns] ?? ns)}
+                      </small>
+                      <div className="tag-row" style={{ margin: 0, flex: 1 }}>
+                        {tags.map(renderTag)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="tag-row">
+                  {(work.tags ?? []).map(renderTag)}
+                </div>
+              )}
+
+              <details className="detail-secondary">
+                <summary>{t('更多')}</summary>
+                {work.tags?.length ? <TagPackReminder source={source} /> : null}
+                <WorkIdentityActions key={workIdentityKey({ source, id })} title={work.title} id={id} code={work.workCode} address={work.sourceUrl} />
+              </details>
+            </section>
 
             <WorkDetails
               work={work}

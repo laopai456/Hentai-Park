@@ -732,6 +732,10 @@ html .nav-link.active,html .tab.active { background:var(--navigation-selected);c
   .topbar { margin: 8px 12px 0; }
   .content { width: min(100% - 24px, 680px); }
   .home-skeleton-carousel .home-skeleton-card { flex-basis: 220px; }
+  /* 浮动排版下封面不是网格项，恢复设计宽度：否则被上面的 width:auto 塌成内容尺寸。 */
+  .detail-layout > .detail-cover { width: 136px; }
+  /* 竖版海报源为主，浮动缩略图沿用海报比例；16:9 只保留给桌面预览。 */
+  .detail-video > .detail-cover { aspect-ratio: 3 / 4; }
 }
 
 .work-overview { align-items: start; }
