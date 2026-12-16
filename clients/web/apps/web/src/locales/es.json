@@ -2097,6 +2097,7 @@
   "这个站点不再询问": "No volver a preguntar en este sitio",
   "将删除书库中的导入副本，原始归档会保留。": "Se eliminará la copia importada de la biblioteca. Se conservará el archivo original.",
   "第 {value0} 页": "Página {value0}",
+  "第 {value0} 集": "Episodio {value0}",
   "分享图片": "Compartir imagen",
   "操作失败，请重试": "La operación falló. Inténtalo de nuevo.",
   "已下载的文件也会一并删除。": "También se eliminarán los archivos descargados.",

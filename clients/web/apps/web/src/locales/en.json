@@ -2097,6 +2097,7 @@
   "这个站点不再询问": "Don't ask again for this site",
   "将删除书库中的导入副本，原始归档会保留。": "The imported copy will be deleted from the library. The original archive will be kept.",
   "第 {value0} 页": "Page {value0}",
+  "第 {value0} 集": "Episode {value0}",
   "分享图片": "Share image",
   "操作失败，请重试": "Action failed. Try again.",
   "已下载的文件也会一并删除。": "Downloaded files will be deleted too.",

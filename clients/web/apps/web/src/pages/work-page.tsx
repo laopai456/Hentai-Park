@@ -157,6 +157,13 @@ export function WorkPage({
   const kind = work?.mediaKind;
   const playback = kind === 'video' || kind === 'voice';
   const webVideoOnly = playback && work?.capabilities.webVideo === true && work.capabilities.videos !== true;
+  // 视频且渲染选集区：头部按钮并入分集方块，标题下方直达每集。
+  const episodeGrid =
+    kind === 'video' &&
+    chapters.length > 0 &&
+    work?.capabilities.metadataOnly !== true &&
+    !webVideoOnly &&
+    work?.category !== 'live';
   const canRead = Boolean(
     chapters.length &&
       work?.capabilities.metadataOnly !== true &&
@@ -188,6 +195,55 @@ export function WorkPage({
       ? { chapterId: lastRead.chapterId, nodeType: lastRead.nodeType ?? undefined }
       : undefined;
   const primaryChapter = resumeChapter ?? firstReadable;
+  const chapterStateLabel = (chapter: ApiChapter) =>
+    t(
+      (
+        {
+          directory: '目录',
+          audio: '音频',
+          video: '视频',
+          subtitle: '字幕',
+          image: '图片',
+          script: '文本',
+          other: '文件',
+          unread: '未读',
+          reading: '阅读中',
+          read: '已读',
+          completed: '已读',
+        } as Record<string, string>
+      )[chapter.nodeType ?? chapter.readState] ?? '',
+    );
+  const renderEpisodeCell = (chapter: ApiChapter, index: number) => {
+    const number = index + 1;
+    const watched = chapter.readState === 'read';
+    const resume = resumeChapter?.chapterId === chapter.chapterId;
+    const progress =
+      !chapter.nodeType && chapter.duration
+        ? Math.min(chapter.videoPosition ?? 0, chapter.duration) / chapter.duration
+        : 0;
+    const label = [t('第 {value0} 集', { value0: number }), chapter.title, chapterStateLabel(chapter)]
+      .filter(Boolean)
+      .join(' · ');
+    return readable(chapter) || chapter.nodeType === 'directory' ? (
+      <a
+        className={'episode-cell' + (watched ? ' is-read' : '') + (resume ? ' is-resume' : '')}
+        href={chapterHref(chapter)}
+        onClick={(event) => navigateClick(event, navigate, chapterHref(chapter))}
+        aria-label={label}
+        title={chapter.title}
+      >
+        <span aria-hidden="true">{number}</span>
+        {watched ? <span className="episode-check" aria-hidden="true">✓</span> : null}
+        {resume && progress > 0 ? (
+          <span className="episode-progress" style={{ width: Math.round(progress * 100) + '%' }} aria-hidden="true" />
+        ) : null}
+      </a>
+    ) : (
+      <span className="episode-cell is-disabled" aria-label={label} title={chapter.title}>
+        <span aria-hidden="true">{number}</span>
+      </span>
+    );
+  };
   const [temporarilyVisible, setTemporarilyVisible] = useState(false);
   useEffect(() => setTemporarilyVisible(false), [source, id]);
 
@@ -410,42 +466,44 @@ export function WorkPage({
                   </p>
                 ) : null}
 
-                <div className="action-row">
-                  {work.capabilities.metadataOnly && typeof work.workCode === 'string' && work.workCode ? (
-                    <MetadataCodeSearch category={work.category ?? ''} keyword={work.workCode} navigate={navigate} />
-                  ) : null}
-                  {primaryChapter ? (
-                    <a
-                      className="primary-link"
-                      href={chapterHref(primaryChapter)}
-                      onClick={(event) => navigateClick(event, navigate, chapterHref(primaryChapter))}
-                    >
-                      {primaryChapter.nodeType && !['audio', 'video'].includes(primaryChapter.nodeType)
-                        ? t('查看附件')
-                        : resumeChapter
-                          ? playback
-                            ? t('继续播放')
-                            : t('继续阅读')
-                          : webVideoOnly
-                            ? t('打开网页播放器')
-                            : playback
-                              ? t('开始播放')
-                              : t('开始阅读')}
-                    </a>
-                  ) : null}
-                  {canDownload ? (
-                    <a className="secondary-link" href="#chapter-downloads">
-                      {t('选择章节下载')}
-                    </a>
-                  ) : null}
-                  {!work.capabilities.metadataOnly ? (
-                    <FavoriteButton key={workIdentityKey({ source, id })} work={work} className="secondary-link" navigate={navigate} disabled={busy} />
-                  ) : (
-                    <span>{t('资料条目 · 仅供查询原站信息')}</span>
-                  )}
-                </div>
+                {!episodeGrid ? (
+                  <div className="action-row">
+                    {work.capabilities.metadataOnly && typeof work.workCode === 'string' && work.workCode ? (
+                      <MetadataCodeSearch category={work.category ?? ''} keyword={work.workCode} navigate={navigate} />
+                    ) : null}
+                    {primaryChapter ? (
+                      <a
+                        className="primary-link"
+                        href={chapterHref(primaryChapter)}
+                        onClick={(event) => navigateClick(event, navigate, chapterHref(primaryChapter))}
+                      >
+                        {primaryChapter.nodeType && !['audio', 'video'].includes(primaryChapter.nodeType)
+                          ? t('查看附件')
+                          : resumeChapter
+                            ? playback
+                              ? t('继续播放')
+                              : t('继续阅读')
+                            : webVideoOnly
+                              ? t('打开网页播放器')
+                              : playback
+                                ? t('开始播放')
+                                : t('开始阅读')}
+                      </a>
+                    ) : null}
+                    {canDownload ? (
+                      <a className="secondary-link" href="#chapter-downloads">
+                        {t('选择章节下载')}
+                      </a>
+                    ) : null}
+                    {!work.capabilities.metadataOnly ? (
+                      <FavoriteButton key={workIdentityKey({ source, id })} work={work} className="secondary-link" navigate={navigate} disabled={busy} />
+                    ) : (
+                      <span>{t('资料条目 · 仅供查询原站信息')}</span>
+                    )}
+                  </div>
+                ) : null}
 
-                {resumeChapter ? (
+                {!episodeGrid && resumeChapter ? (
                   <p className="chapter-state">
                     {lastRead?.chapterTitle ?? resumeChapter.chapterId}
                     {lastRead?.page != null
@@ -463,8 +521,8 @@ export function WorkPage({
                 ) : null}
                 {work.capabilities.tavernAsset ? <TavernSourcePanel source={source} workId={id} /> : null}
 
-                <WorkFacts work={work} />
-                {!work.capabilities.metadataOnly ? (
+                {episodeGrid ? null : <WorkFacts work={work} />}
+                {!episodeGrid && !work.capabilities.metadataOnly ? (
                   <CategoryEditor
                     key={workIdentityKey({ source, id })}
                     source={source}
@@ -505,32 +563,16 @@ export function WorkPage({
                     isVideo={kind === 'video'}
                     allowDownload={canDownload}
                     hasMore={Boolean(cursor)}
-                    renderChapter={(chapter) =>
-                      readable(chapter) || chapter.nodeType === 'directory' ? (
+                    renderChapter={(chapter, index) =>
+                      episodeGrid ? (
+                        renderEpisodeCell(chapter, index)
+                      ) : readable(chapter) || chapter.nodeType === 'directory' ? (
                         <a
                           href={chapterHref(chapter)}
                           onClick={(event) => navigateClick(event, navigate, chapterHref(chapter))}
                         >
                           <span>{chapter.title}</span>
-                          <span className="chapter-state">
-                            {t(
-                              (
-                                {
-                                  directory: '目录',
-                                  audio: '音频',
-                                  video: '视频',
-                                  subtitle: '字幕',
-                                  image: '图片',
-                                  script: '文本',
-                                  other: '文件',
-                                  unread: '未读',
-                                  reading: '阅读中',
-                                  read: '已读',
-                                  completed: '已读',
-                                } as Record<string, string>
-                              )[chapter.nodeType ?? chapter.readState] ?? '',
-                            )}
-                          </span>
+                          <span className="chapter-state">{chapterStateLabel(chapter)}</span>
                         </a>
                       ) : (
                         <span>
@@ -548,6 +590,7 @@ export function WorkPage({
             ) : null}
 
             <section className="detail-body">
+              {episodeGrid ? <WorkFacts work={work} /> : null}
               {work.summary?.trim() ? (
                 <details className="detail-summary" open>
                   <summary>{t('简介')}</summary>
@@ -577,6 +620,12 @@ export function WorkPage({
 
               <details className="detail-secondary">
                 <summary>{t('更多')}</summary>
+                {episodeGrid ? (
+                  <div className="action-row">
+                    <FavoriteButton key={workIdentityKey({ source, id })} work={work} className="secondary-link" navigate={navigate} disabled={busy} />
+                    <CategoryEditor key={workIdentityKey({ source, id })} source={source} workId={id} title={work.title} />
+                  </div>
+                ) : null}
                 {work.tags?.length ? <TagPackReminder source={source} /> : null}
                 <WorkIdentityActions key={workIdentityKey({ source, id })} title={work.title} id={id} code={work.workCode} address={work.sourceUrl} />
               </details>

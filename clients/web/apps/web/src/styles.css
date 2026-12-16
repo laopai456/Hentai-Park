@@ -155,6 +155,17 @@ html[data-theme='dark'] .icon-button, html[data-theme='dark'] .mobile-menu { col
 .chapter-downloads .chapter-list li { flex-wrap: nowrap; gap: 8px; }
 .chapter-downloads .chapter-list li > a { flex: 1; }
 .chapter-select { min-height: 44px; min-width: 44px; display: grid; place-items: center; cursor: pointer; }
+/* 视频选集：一集一个方形按钮，编号即入口；已看/续播用角标、进度条与描边表达，不只靠颜色。 */
+.chapter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.chapter-grid li { position: relative; min-width: 0; }
+.chapter-grid .chapter-select { position: absolute; inset-block-start: 0; inset-inline-start: 0; z-index: 1; }
+.episode-cell { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 1; border: 1px solid var(--browse-border); border-radius: 8px; background: var(--control-soft); color: var(--control-accent); font-size: 15px; font-weight: 600; text-decoration: none; overflow: hidden; }
+.episode-cell.is-read { background: transparent; }
+.episode-cell.is-read > span:first-child { opacity: .55; }
+.episode-check { position: absolute; inset-block-start: 3px; inset-inline-end: 5px; font-size: 10px; line-height: 1; }
+.episode-cell.is-resume { border-color: var(--action); color: var(--action); box-shadow: inset 0 0 0 1px var(--action); }
+.episode-progress { position: absolute; inset-block-end: 0; inset-inline-start: 0; height: 3px; background: var(--action); }
+.episode-cell.is-disabled { background: transparent; border-style: dashed; color: inherit; opacity: .5; }
 .download-failures li { padding: 10px 0; overflow-wrap: anywhere; }
 .filter-row select { min-height: 40px; margin-left: 8px; color: inherit; background: #fff; border: 1px solid #737b88; border-radius: 8px; padding: 6px; }
 html[data-theme='dark'] .collection-editor p, html[data-theme='dark'] .chapter-downloads > p { color: #b9c2d1; }
