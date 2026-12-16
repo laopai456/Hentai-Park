@@ -1,5 +1,5 @@
 import { api, ApiError, type Source } from './api.js';
-import { judgeProbeOutcome, recordReachability } from './site-reachability.js';
+import { PROBE_TIMEOUT_MS, judgeProbeOutcome, recordReachability } from './site-reachability.js';
 
 let elapsed: ReadonlyMap<string, number> | undefined;
 
@@ -25,7 +25,7 @@ export async function measureSiteResponseTimes(sources: Source[], signal: AbortS
       const started = performance.now();
       try {
         const response = await api.discovery({source: site.source, refresh: true, limit: 1},
-          AbortSignal.any([signal, AbortSignal.timeout(8000)]));
+          AbortSignal.any([signal, AbortSignal.timeout(PROBE_TIMEOUT_MS)]));
         const row = response.sources.find((source) => source.source === site.source);
         // 可达性的 at 用墙钟时间（TTL 判断），耗时才用 performance.now()。
         const probedAt = Date.now();
@@ -38,7 +38,7 @@ export async function measureSiteResponseTimes(sources: Source[], signal: AbortS
         }
       } catch (reason) {
         signal.throwIfAborted();
-        // 8 秒超时或网络异常：非 ApiError 统一记为 NETWORK，供可达性灰置使用。
+        // 探测超时或网络异常：非 ApiError 统一记为 NETWORK，供可达性灰置使用。
         recordReachability([[site.source, judgeProbeOutcome(
           {ok: false, code: reason instanceof ApiError ? reason.code : 'NETWORK'}, Date.now())]]);
       }

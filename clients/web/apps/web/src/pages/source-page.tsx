@@ -815,6 +815,8 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
   const [source, setSource] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  // 「重新检测全部」的进行中进度：done/total，结束后清空。
+  const [detectProgress, setDetectProgress] = useState<{ done: number; total: number } | null>(null);
   const [review, setReview] = useState<ReviewSource>();
   // 探测结果更新时重渲染列表中的“无法访问”标注。
   useSiteReachabilityVersion();
@@ -923,15 +925,25 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
           type="button"
           className="chip"
           disabled={busy || !state.data?.length}
+          title={detectProgress ? `${detectProgress.done}/${detectProgress.total}` : undefined}
           onClick={() => {
             setBusy(true);
-            void ensureFreshReachability(
-              (state.data ?? []).map((item) => item.source),
-              { force: true },
-            ).finally(() => setBusy(false));
+            const sources = (state.data ?? []).map((item) => item.source);
+            setDetectProgress({ done: 0, total: sources.length });
+            void ensureFreshReachability(sources, {
+              force: true,
+              onProgress: (done, total) => setDetectProgress({ done, total }),
+            }).finally(() => {
+              setBusy(false);
+              setDetectProgress(null);
+            });
           }}
         >
-          {t('重新检测全部')}
+          {detectProgress
+            ? `${t('重新检测全部')}（${
+                detectProgress.total > 0 ? Math.round((detectProgress.done * 100) / detectProgress.total) : 0
+              }%）`
+            : t('重新检测全部')}
         </button>
       </div>
       <StateView loading={state.loading} error={state.error} empty={!state.loading && !state.error && !state.data?.length}>

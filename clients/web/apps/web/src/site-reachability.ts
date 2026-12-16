@@ -9,9 +9,14 @@ export type { SiteReachability };
 
 const STORE_KEY = 'hp:reachability:v1';
 const TTL_MS = 30 * 60 * 1000;
-// 探测超时与单源探测并发，均与测速排序（site-speed.ts）保持一致。
-const PROBE_TIMEOUT_MS = 8000;
+// 失败记录过期更快：站点恢复后灰置随下一次补测自动解除，不必陪跑满 30 分钟。
+const FAILED_TTL_MS = 5 * 60 * 1000;
+// 探测超时给到 15 秒：晚高峰站点响应变慢，8 秒会把"慢但能用"超时误判成无法访问。
+// 测速排序（site-speed.ts）复用同一常量，避免排名扫描拖太久。
+export const PROBE_TIMEOUT_MS = 15000;
 const PROBE_CONCURRENCY = 6;
+// 后台整站补测的最小间隔：stale 过滤只补测已过期的源，扫描本身足够便宜，可放宽节流。
+const ENSURE_MIN_INTERVAL_MS = 60 * 1000;
 
 const store = new Map<string, SiteReachability>();
 let version = 0;
@@ -58,11 +63,15 @@ export function subscribeReachability(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 
-/** 未探测或已过期的源没有可用状态。 */
+/** 未探测或已过期的源没有可用状态；失败记录比成功记录过期更快。 */
+function isExpired(entry: SiteReachability, now: number): boolean {
+  return now - entry.at > (entry.state === 'failed' ? FAILED_TTL_MS : TTL_MS);
+}
+
 export function reachabilityOf(source: string): SiteReachability | undefined {
   load();
   const entry = store.get(source);
-  if (!entry || Date.now() - entry.at > TTL_MS) return undefined;
+  if (!entry || isExpired(entry, Date.now())) return undefined;
   return entry;
 }
 
@@ -82,25 +91,32 @@ export function useSiteReachabilityVersion(): number {
   return useSyncExternalStore(subscribeReachability, () => version);
 }
 
-/** 单源探测：一次 limit:1 的 discovery，失败时错误码来自 ApiError 或合成的 NETWORK。 */
-export async function probeSource(source: string, signal?: AbortSignal): Promise<SiteReachability> {
-  const started = Date.now();
-  let ok = false;
-  let code: string | undefined;
+/** 单次探测请求：一次 limit:1 的 discovery，失败时错误码来自 ApiError 或合成的 NETWORK。 */
+async function attemptDiscovery(source: string, signal?: AbortSignal): Promise<{ ok: boolean; code?: string }> {
   try {
     const response = await api.discovery(
       { source, refresh: true, limit: 1 },
       signal ? AbortSignal.any([signal, AbortSignal.timeout(PROBE_TIMEOUT_MS)]) : AbortSignal.timeout(PROBE_TIMEOUT_MS),
     );
     const row = response.sources.find((item) => item.source === source);
-    ok = row?.status === 'ready';
-    if (!ok) code = row?.code;
+    return { ok: row?.status === 'ready', code: row?.code };
   } catch (reason) {
     if (signal?.aborted) throw reason;
-    ok = false;
-    code = reason instanceof ApiError ? reason.code : 'NETWORK';
+    return { ok: false, code: reason instanceof ApiError ? reason.code : 'NETWORK' };
   }
-  const entry = judgeProbeOutcome({ ok, code }, started);
+}
+
+/**
+ * 单源探测：会灰置的失败（超时/网络/未知码）先原地确认重试一次，两次都失败才记录，
+ * 避免单次瞬断或晚高峰抖动误灰；门槛类与登录类失败不重试直接判定（重试也不会改变结论）。
+ */
+export async function probeSource(source: string, signal?: AbortSignal): Promise<SiteReachability> {
+  const started = Date.now();
+  let outcome = await attemptDiscovery(source, signal);
+  if (!outcome.ok && !signal?.aborted && isUnreachableCode(outcome.code) && !isLoginCode(outcome.code)) {
+    outcome = await attemptDiscovery(source, signal);
+  }
+  const entry = judgeProbeOutcome(outcome, started);
   recordReachability([[source, entry]]);
   return entry;
 }
@@ -109,26 +125,33 @@ export async function probeSource(source: string, signal?: AbortSignal): Promise
 let ensureController: AbortController | null = null;
 let lastEnsuredAt = 0;
 
-export async function ensureFreshReachability(sources: string[], options: { force?: boolean } = {}): Promise<void> {
+export async function ensureFreshReachability(
+  sources: string[],
+  options: { force?: boolean; onProgress?: (done: number, total: number) => void } = {},
+): Promise<void> {
   load();
   const now = Date.now();
   const stale = options.force
     ? [...new Set(sources)]
     : sources.filter((source) => {
         const entry = store.get(source);
-        return !entry || now - entry.at > TTL_MS;
+        return !entry || isExpired(entry, now);
       });
   if (!stale.length) return;
   if (options.force) { ensureController?.abort(); ensureController = null; }
-  else if (ensureController || now - lastEnsuredAt < TTL_MS) return;
+  else if (ensureController || now - lastEnsuredAt < ENSURE_MIN_INTERVAL_MS) return;
   lastEnsuredAt = now;
   const controller = new AbortController();
   ensureController = controller;
   const queue = stale.values();
+  const total = stale.length;
+  let done = 0;
   const worker = async () => {
     for (const source of queue) {
       if (controller.signal.aborted) return;
       try { await probeSource(source, controller.signal); } catch { /* 单源失败不拖垮其他源 */ }
+      done += 1;
+      options.onProgress?.(done, total);
     }
   };
   try { await Promise.all(Array.from({ length: Math.min(PROBE_CONCURRENCY, stale.length) }, worker)); }
