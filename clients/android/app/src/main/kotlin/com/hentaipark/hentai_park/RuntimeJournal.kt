@@ -37,25 +37,29 @@ internal object RuntimeJournal {
     }
 
     // 只允许固定分类，日志写入和读回都不接收异常文本、URL 或搜索词。
-    enum class Code { NETWORK, TIMEOUT, BLOCKED, PARSE, CONFIG, AUTH, UNSUPPORTED, CONFIRM_REQUIRED, UNKNOWN }
-    enum class Reason { CONNECTION, RECEIVE_TIMEOUT, FIREWALL_BLOCKED }
+    enum class Code { NETWORK, TIMEOUT, BLOCKED, PARSE, CONFIG, AUTH, UNSUPPORTED, CONFIRM_REQUIRED, UNKNOWN, LIMIT, NOT_FOUND }
+    enum class Reason { CONNECTION, RECEIVE_TIMEOUT, FIREWALL_BLOCKED, DNS }
 
     fun sourceFailure(event: Event, error: Exception) {
         val code = when (error) {
-            is uniffi.park_ffi.SourceFailure.FirewallBlocked -> Code.BLOCKED
+            is uniffi.park_ffi.SourceFailure.FirewallBlocked, is uniffi.park_ffi.SourceFailure.AccessDenied -> Code.BLOCKED
             is kotlinx.coroutines.CancellationException, is uniffi.park_ffi.SourceFailure.Cancelled, is ManualReadDismissed -> return
             is uniffi.park_ffi.SourceFailure.Timeout, is uniffi.park_ffi.SourceFailure.ReceiveTimeout -> Code.TIMEOUT
             is uniffi.park_ffi.SourceFailure.Network, is uniffi.park_ffi.SourceFailure.Connection -> Code.NETWORK
+            is uniffi.park_ffi.SourceFailure.Dns -> Code.NETWORK
+            is uniffi.park_ffi.SourceFailure.Limit -> Code.LIMIT
             is uniffi.park_ffi.SourceFailure.Parse, is org.json.JSONException -> Code.PARSE
             is uniffi.park_ffi.SourceFailure.Configuration -> Code.CONFIG
             is uniffi.park_ffi.SourceFailure.LoginRequired -> Code.AUTH
             is uniffi.park_ffi.SourceFailure.ConfirmationRequired -> Code.CONFIRM_REQUIRED
             is uniffi.park_ffi.SourceFailure.Unsupported -> Code.UNSUPPORTED
+            is uniffi.park_ffi.SourceFailure.NotFound -> Code.NOT_FOUND
             else -> Code.UNKNOWN
         }
         val reason = when (error) {
             is uniffi.park_ffi.SourceFailure.FirewallBlocked -> Reason.FIREWALL_BLOCKED
             is uniffi.park_ffi.SourceFailure.Connection -> Reason.CONNECTION
+            is uniffi.park_ffi.SourceFailure.Dns -> Reason.DNS
             is uniffi.park_ffi.SourceFailure.ReceiveTimeout -> Reason.RECEIVE_TIMEOUT
             else -> null
         }
