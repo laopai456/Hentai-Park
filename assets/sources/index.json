@@ -1,38 +1,22 @@
 {
   "name": "HentaiPark 官方源",
   "apiVersion": 2,
-  "retiredStoreFields": {"pica": [["credentials", "password"], ["credentials", "email"], ["name"]]},
+  "retiredStoreFields": {
+    "pica": [
+      [
+        "credentials",
+        "password"
+      ],
+      [
+        "credentials",
+        "email"
+      ],
+      [
+        "name"
+      ]
+    ]
+  },
   "sources": [
-    {
-      "key": "chub",
-      "name": "Chub AI",
-      "version": "0.0.4",
-      "minAppVersion": "0.14.0",
-      "type": "tavern",
-      "category": "tavern",
-      "file": "chub.js",
-      "description": "角色卡与世界书"
-    },
-    {
-      "key": "character_tavern",
-      "name": "Character Tavern",
-      "version": "0.0.4",
-      "minAppVersion": "0.14.0",
-      "type": "tavern",
-      "category": "tavern",
-      "file": "character_tavern.js",
-      "description": "角色卡"
-    },
-    {
-      "key": "risu_realm",
-      "name": "RisuRealm",
-      "version": "0.0.5",
-      "minAppVersion": "0.14.0",
-      "type": "tavern",
-      "category": "tavern",
-      "file": "risu_realm.js",
-      "description": "匿名角色卡与世界书"
-    },
     {
       "key": "hentaiasmr",
       "name": "Hentai ASMR",
@@ -880,66 +864,6 @@
       "category": "novel",
       "file": "storiesonline.js",
       "minAppVersion": "0.9.2"
-    },
-    {
-      "key": "itchio",
-      "name": "itch.io",
-      "version": "0.0.5",
-      "type": "game",
-      "category": "onlineGame",
-      "file": "itchio.js",
-      "description": "独立网页游戏，支持语言和标签浏览",
-      "minAppVersion": "0.13.2"
-    },
-    {
-      "key": "gamcore",
-      "name": "Gamcore",
-      "version": "0.0.3",
-      "type": "game",
-      "category": "onlineGame",
-      "file": "gamcore.js",
-      "description": "在线 HTML 与 Flash 游戏，支持分类和搜索",
-      "minAppVersion": "0.13.0"
-    },
-    {
-      "key": "kungal",
-      "name": "鲲 Galgame",
-      "version": "0.0.11",
-      "type": "game",
-      "category": "game",
-      "file": "kungal.js",
-      "description": "游戏排行、搜索及社区分享资源",
-      "minAppVersion": "0.9.2"
-    },
-    {
-      "key": "galgamex",
-      "name": "GalgameX",
-      "version": "0.0.17",
-      "type": "game",
-      "category": "game",
-      "file": "galgamex.js",
-      "description": "游戏目录、版本资源与直链和网盘渠道",
-      "minAppVersion": "0.13.6"
-    },
-    {
-      "key": "shuishi",
-      "name": "睡时游戏站",
-      "version": "0.0.2",
-      "minAppVersion": "0.13.6",
-      "type": "game",
-      "category": "game",
-      "file": "shuishi.js",
-      "description": "游戏资源推荐、更新与搜索；下载需在原站完成验证"
-    },
-    {
-      "key": "cycg",
-      "name": "次元茶馆",
-      "version": "0.0.14",
-      "type": "game",
-      "category": "game",
-      "file": "cycg.js",
-      "description": "社区游戏分享，登录后按需回复解锁网盘资源",
-      "minAppVersion": "0.13.6"
     },
     {
       "key": "catalog-dlsite",
