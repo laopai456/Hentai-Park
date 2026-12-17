@@ -70,7 +70,6 @@ const SubscriptionsPage = lazy(() => import('./subscriptions-page.js').then((m) 
 const ChannelPage = lazy(() => import('./extended-pages.js').then((m) => ({ default: m.ChannelPage })));
 const GameDownloadRecovery = lazy(() => import('./extended-pages.js').then((m) => ({ default: m.GameDownloadRecovery })));
 const PostPage = lazy(() => import('./extended-pages.js').then((m) => ({ default: m.PostPage })));
-const TavernLibraryPage = lazy(() => import('./extended-pages.js').then((m) => ({ default: m.TavernLibraryPage })));
 const LogsPage = lazy(() => import('./pages/logs-and-licenses.js').then((m) => ({ default: m.LogsPage })));
 const LicensesPage = lazy(() => import('./pages/logs-and-licenses.js').then((m) => ({ default: m.LicensesPage })));
 
@@ -746,7 +745,7 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
                 <nav>
                   {[
                     { label: '主导航', paths: ['/discover', '/library', '/downloads', '/settings'] },
-                    { label: '更多', paths: ['/search', '/tavern', '/sites', '/history', '/subscriptions', '/sources'] },
+                    { label: '更多', paths: ['/search', '/sites', '/history', '/subscriptions', '/sources'] },
                   ].map((group) => (
                     <section className="navigation-group" key={group.label}>
                       <span className="nav-heading">{t(group.label)}</span>
@@ -921,7 +920,6 @@ function LocationTrail({ location, navigate }: { location: string; navigate: (ur
         channel: '频道',
         post: '帖子',
         album: '相册',
-        tavern: '酒馆',
         offline: '离线内容',
         sites: '全部站点',
         history: '历史',
@@ -1027,7 +1025,7 @@ function NavLink({ route, active, navigate }: { route: Route; active: boolean; n
       onClick={(event) => navigateClick(event, navigate, href)}
     >
       <span aria-hidden="true" className="nav-icon">
-        <NavigationIcon name={route.path === '/tavern' ? '/library' : route.path} />
+        <NavigationIcon name={route.path} />
       </span>
       <span className="nav-label">{t(route.label)}</span>
     </a>
@@ -1199,8 +1197,6 @@ function RouterSwitch({ location, navigate }: { location: string; navigate: (to:
             />
           ) : path.startsWith('/post/') ? (
             <PostPage source={decodeURIComponent(path.split('/')[2] ?? '')} workId={decodeURIComponent(path.split('/')[3] ?? '')} />
-          ) : path === '/tavern' ? (
-            <TavernLibraryPage />
           ) : path.startsWith('/offline/') ? (
             <OfflinePage taskId={decodeURIComponent(path.slice('/offline/'.length))} />
           ) : path === '/logs' ? (
@@ -1230,6 +1226,13 @@ if (
     void navigator.serviceWorker.register('/sw.js').catch(() => {});
   });
 }
+
+// 酒馆模块已移除：一次性清理其残留的客户端存储（幂等）。
+try {
+  localStorage.removeItem('hp:tavern-pins');
+  for (const key of Object.keys(localStorage)) if (key.startsWith('hp-tavern-input-v2:')) localStorage.removeItem(key);
+  indexedDB.deleteDatabase('hp-tavern-editor');
+} catch { /* 浏览器禁用存储时跳过。 */ }
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

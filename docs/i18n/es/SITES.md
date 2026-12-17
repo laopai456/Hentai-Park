@@ -10,7 +10,7 @@ La lectura, reproducción, comentarios, suscripciones y descargas dependen de ca
 
 La comprobación de actualizaciones pide confirmación para eliminar plugins oficiales retirados, sus ajustes, sesiones y archivos guardados. Se conserva el contenido descargado y no se afectan los plugins personales.
 
-Activa **Recordar filtros** y aplica la selección para recuperarla al volver a la misma búsqueda de sitio o sección. El intervalo incluye ambos días y solo muestra obras con fecha reconocible. itch.io permite filtrar por autor y género. KUN Galgame permite filtrar por plataforma e idioma del recurso. E-Hentai permite filtrar por una puntuación mínima de 0 a 5 estrellas.
+Activa **Recordar filtros** y aplica la selección para recuperarla al volver a la misma búsqueda de sitio o sección. El intervalo incluye ambos días y solo muestra obras con fecha reconocible. E-Hentai permite filtrar por una puntuación mínima de 0 a 5 estrellas.
 
 En la ficha de una obra de E-Hentai, nhentai, JM o WNACG, pulsa **Seleccionar etiquetas**, elige dos o más y busca obras que las tengan todas. En JM solo se pueden combinar etiquetas normales.
 
@@ -36,9 +36,8 @@ Al iniciar sesión manualmente en PicACG (哔咔漫画), la aplicación conserva
 | Directos | Stripchat 亚洲直播 · CAM4 · SOOP · XloveCam · SinParty |
 | Comunidades de creadores | Pixiv · Reddit · X / Twitter · myfans.jp · pixivFANBOX · Telegram |
 | Novelas | Cool18 · Book18 · Canovel · 69story · Literotica · Lush Stories · StoriesOnline |
-| Taberna | Chub AI · Character Tavern · RisuRealm |
-| Recursos de juegos | KUN Galgame · GalgameX · 次元茶馆 · Juegos Shuishi |
-| Juegos en línea | itch.io · Gamcore |
+
+
 
 Juegos Shuishi ofrece recomendaciones, actualizaciones de recursos, filtros por etiquetas y búsqueda de juegos. Los recursos abren la página de descarga original, donde el usuario completa el reto matemático y Turnstile (si está activado). La aplicación no obtiene ni guarda URL temporales de archivos.
 
@@ -79,9 +78,9 @@ Solo se muestran datos proporcionados por la fuente; puede no haber imágenes o 
 
 Cambia entre JavBus y JavDB en la página de información; se muestran las valoraciones si la fuente las ofrece.
 
-## Conversaciones de taberna
+## Taberna (tarjetas de personajes y libros de mundo)
 
-Obtén tarjetas y libros de mundo de Chub AI, Character Tavern y RisuRealm. Desde la taberna puedes importar tarjetas PNG o JSON, libros de mundo JSON y conversaciones exportadas por esta aplicación. Character Tavern admite orden, etiquetas incluidas o excluidas, longitud de tokens y filtros de libro de mundo y contenido original. RisuRealm solo usa sus páginas públicas de búsqueda y su API documentada de descargas para invitados; no publica un filtro NSFW independiente y se conservan las marcas de adultos originales.
+Las fuentes de taberna integradas (Chub AI, Character Tavern y RisuRealm) se han eliminado. En la página de la taberna puedes importar tarjetas PNG o JSON, libros de mundo JSON y conversaciones exportadas por esta aplicación. Los clientes nativos (Android, Windows, Linux, iOS, macOS) conservan la página de la taberna y la creación con IA; el cliente web ya no incluye el módulo de taberna.
 
 Crea tarjetas y libros de mundo en la página de la taberna mediante una descripción o campos estructurados. Usa la biblioteca para editar recursos importados y gestionar los guardados. La creación con IA envía tu descripción y el borrador que revisas al modelo elegido. Puedes pedir más cambios y revisar el borrador antes de guardarlo. Prueba las reglas del libro con un mensaje de ejemplo. En los ajustes de conversación puedes editar la memoria y consultar la última instrucción enviada desde que abriste el chat. El borrador se guarda en este dispositivo mientras editas. Abre la misma versión para continuar. Puedes generar primero un esquema del libro de mundo, pedir entradas por lotes y elegir los cambios que aplicar. La prueba muestra las palabras clave coincidentes y por qué se omitieron otras entradas.
 

@@ -10,7 +10,7 @@ export function DesktopBack({ location, navigate }: { location: string; navigate
   const section = kind === 'settings' && params.has('section');
   if (
     !section &&
-    !['domain', 'sites', 'source', 'work', 'read', 'watch', 'channel', 'post', 'album', 'rankings', 'reverse-search', 'history', 'offline', 'tavern', 'logs', 'licenses'].includes(
+    !['domain', 'sites', 'source', 'work', 'read', 'watch', 'channel', 'post', 'album', 'rankings', 'reverse-search', 'history', 'offline', 'logs', 'licenses'].includes(
       kind ?? '',
     )
   ) {
@@ -27,7 +27,7 @@ export function DesktopBack({ location, navigate }: { location: string; navigate
           ? '/work/' + [parts[2], parts[3]].join('/')
           : kind === 'source'
             ? '/sites'
-            : kind === 'history' || kind === 'tavern'
+            : kind === 'history'
               ? '/library'
               : kind === 'offline'
                 ? '/downloads'

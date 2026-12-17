@@ -1,6 +1,6 @@
 # HentaiPark 源站域名清单  生成 2026-12-14 16:49
 # 来源: assets\sources (130+ 个 .js + index.json)
-# 共 294 条
+# 共 274 条
 
 10musume.com
 123av.com
@@ -25,7 +25,6 @@ anilist.co
 animetrace.com
 api.animetrace.com
 api.cam4.com
-api.chub.ai
 api.e-hentai.org
 api.fanbox.cc
 api.fxtwitter.com
@@ -42,7 +41,6 @@ asmrgay.com
 asmrhoney.com
 asmrmoon.com
 auth.hanime.tv
-avatars.charhub.io
 avideos.xxx
 avscan.cc
 blogger.googleusercontent.com
@@ -64,13 +62,8 @@ caribbeancom.com
 cdn-msp.jmapinodeudzn.net
 cdn.donmai.us
 cdn3.fansly.com
-character-tavern.com
-charhub.io
-chub.ai
 cosplaytele.com
-ct-cards.storage.character-tavern.com
 ct.hanime.tv
-cycg.xyz
 dafreeporn.com
 danbooru.donmai.us
 dlsite.com
@@ -95,11 +88,6 @@ firebaseio.com
 forums.e-hentai.org
 fourhoi.com
 fyptt.to
-galgamex.com
-galgamex.net
-gamcore.com
-game.galgamex.com
-gateway.chub.ai
 gelbooru.com
 google.com
 guest.freeanimehentai.net
@@ -114,7 +102,6 @@ hub.pixibb.com
 icdn.123av.me
 identitytoolkit.googleapis.com
 image-cdn.tik.porn
-image.kungal.iloveren.link
 image.mgstage.com
 inxxx.com
 io12379storege.xyz
@@ -128,7 +115,6 @@ javbus.com
 javdb.com
 javmenu.com
 koreanbj.club
-kungal.com
 lens.google.com
 lesbian8.com
 literotica.com
@@ -155,7 +141,6 @@ old.reddit.com
 onedrive.live.com
 others-cdn.com
 pacopacomama.com
-pan.cycg.xyz
 pbs.twimg.com
 phncdn.com
 picaapi.picacomic.com
@@ -174,13 +159,11 @@ pornpics.com
 porntop.com
 public.swag.live
 pximg.net
-realm.risuai.net
 rec2.123av.com
 reddit.com
 redgifs.com
 rel.pornpics.com
 review.dmm.co.jp
-risuai.net
 rou.video
 rule34video.com
 rup4a04-c01.tos-ap-southeast-1.bytepluses.com
@@ -202,7 +185,6 @@ storage1.picacomic.com
 storiesonline.net
 stripchat.com
 supjav.com
-sv.risuai.xyz
 swag.live
 telegram.me
 theyarehuge.com
@@ -248,18 +230,15 @@ www.cdngwc.net
 www.cdnhjk.net
 www.cdnutc.me
 www.cool18.com
-www.cycg.xyz
 www.dlsite.com
 www.eporner.com
 www.fanbox.cc
-www.galgamex.net
 www.google.com
 www.heiliao88.com
 www.iwara.tv
 www.ixxx.com
 www.jasmr.net
 www.javbus.com
-www.kungal.com
 www.literotica.com
 www.lushstories.com
 www.mgstage.com

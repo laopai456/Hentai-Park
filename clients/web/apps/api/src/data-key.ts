@@ -84,7 +84,7 @@ async function alreadyEncrypted(root:string,database:string){
   if(!await stat(database).catch(e=>{if(missing(e))return;throw e;}))return false;
   const db=new DatabaseSync(database,{readOnly:true});
   try{
-    for(const [table,field] of [['source_accounts','account_json'],['source_settings','settings_json'],['tavern_connections','secret_cipher']]){
+    for(const [table,field] of [['source_accounts','account_json'],['source_settings','settings_json']]){
       if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)&&
         db.prepare(`SELECT 1 FROM ${table} WHERE ${field} LIKE 'hp1:%' LIMIT 1`).get())return true;
     }
@@ -176,29 +176,11 @@ export async function migrateHostFiles(root:string,key:VolumeKey){
   }
 }
 
-// 旧卷内模型密钥仅用于一次性解密。事务提交后再清理旧密钥，支持断点重启。
-export async function migrateDatabase(db:DatabaseSync,root:string,key:VolumeKey){
+// 卷内私密状态按站点与字段隔离加密；启动时把漏迁移的明文补封。
+export async function migrateDatabase(db:DatabaseSync,key:VolumeKey){
   key.bind(db);
-  const path=join(root,'tavern-private','key');
-  const legacy=await readFile(path).catch(error=>{if(missing(error))return;throw error;});
   db.exec('BEGIN IMMEDIATE');
   try{
-    for(const row of db.prepare("SELECT connection_id,key_endpoint,secret_cipher FROM tavern_connections WHERE secret_cipher<>''").all()){
-      const aad=JSON.stringify([row.connection_id,row.key_endpoint]),purpose='model:'+aad;
-      const stored=String(row.secret_cipher);
-      if(stored.startsWith(prefix)){key.open(purpose,stored);continue;}
-      if(!legacy||legacy.length!==32)throw Error('missing_legacy_model_key');
-      const record=JSON.parse(stored);
-      const iv=Buffer.from(record.iv,'base64'),tag=Buffer.from(record.tag,'base64');
-      if(iv.length!==12||tag.length!==16)throw Error('invalid_legacy_model_key');
-      const decipher=createDecipheriv('aes-256-gcm',legacy,iv);
-      decipher.setAAD(Buffer.from(aad));
-      decipher.setAuthTag(tag);
-      const value=Buffer.concat([decipher.update(Buffer.from(record.data,'base64')),decipher.final()]).toString('utf8');
-      const encrypted=key.seal(purpose,value);
-      if(key.open(purpose,encrypted)!==value)throw Error('model_key_migration_failed');
-      db.prepare('UPDATE tavern_connections SET secret_cipher=? WHERE connection_id=?').run(encrypted,row.connection_id!);
-    }
     for(const [table,field] of [['source_accounts','account_json'],['source_settings','settings_json']] as const){
       for(const row of db.prepare(`SELECT source,${field} FROM ${table}`).all()){
         const body=String(row[field]),purpose=field+':'+row.source;
@@ -210,5 +192,4 @@ export async function migrateDatabase(db:DatabaseSync,root:string,key:VolumeKey)
     }
     db.exec('COMMIT');
   }catch(error){db.exec('ROLLBACK');throw error;}
-  if(legacy)await unlink(path);
 }

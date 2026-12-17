@@ -443,8 +443,6 @@ export function requestErrorMessage(code?: string) {
       return t('内容不存在或已被移除。');
     case 'RATE_LIMITED':
       return t('请求过于频繁，请稍后重试。');
-    case 'TAVERN_RESOURCE_IN_USE':
-      return t('请先删除使用此资源的会话');
     case 'CONFLICT':
     case 'VERSION_CONFLICT':
       return t('内容已发生变化，请刷新后重试。');
@@ -993,26 +991,6 @@ export const api = {
     request<{ imported: boolean; keys:number }>('/api/v1/game-sessions/' + enc(gameId) + '/saves', {
       method: 'POST',
       body: JSON.stringify({ ...saves, reload: true, requestKey: requestKey() }),
-    }),
-  tavernDeleteAsset: (assetId: string, version?: number) =>
-    request<{ deleted: boolean }>('/api/v1/tavern/assets/' + enc(assetId), {
-      method: 'DELETE',
-      body: JSON.stringify({ ...(version !== undefined ? { version } : {}), requestKey: requestKey() }),
-    }),
-  tavernUpdateAsset: (assetId: string, body: unknown) =>
-    request<Row>('/api/v1/tavern/assets/' + enc(assetId), {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-  tavernDeleteConversation: (assetId: string, conversationId: string) =>
-    request<{ deleted: boolean }>(
-      '/api/v1/tavern/assets/' + enc(assetId) + '/conversations/' + enc(conversationId),
-      { method: 'DELETE', body: JSON.stringify({ requestKey: requestKey() }) },
-    ),
-  tavernListModels: (body: { connectionId?: string; endpoint?: string; apiKey?: string }) =>
-    request<{ items: string[] }>('/api/v1/tavern/connections/models', {
-      method: 'POST',
-      body: JSON.stringify(body),
     }),
   webPlayerStatus: (url: string, signal?: AbortSignal) => request<WebPlayerStatus>(webPlayerUrl(url, 'status'), { signal }),
   webPlayerControl: (url: string, body: WebPlayerControl, keepalive = false, signal?: AbortSignal) =>

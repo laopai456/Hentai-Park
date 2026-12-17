@@ -13,7 +13,7 @@ pub fn open(path: &Path) -> Result<Ledger, progress::Error> {
     let declared: i64 = tx.query_row("SELECT max(version) FROM schema_migrations", [], |r| {
         r.get(0)
     })?;
-    if version != 16 || declared != 16 {
+    if version != 17 || declared != 17 {
         return Err(progress::Error::CorruptDatabase);
     }
     let migrated: bool = tx.query_row(

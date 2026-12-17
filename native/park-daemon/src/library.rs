@@ -60,14 +60,6 @@ pub async fn works(State(app): State<App>) -> Result<Json<Value>, ApiError> {
         WHERE c.source IS NOT NULL OR EXISTS(SELECT 1 FROM history h WHERE h.source=w.source AND h.work_id=w.work_id) ORDER BY w.source,w.work_id",[])).await?;
     Ok(Json(json!({"items":items})))
 }
-pub async fn revisions(
-    State(app): State<App>,
-    Path(id): Path<String>,
-) -> Result<Json<Value>, ApiError> {
-    let items=read(app,move|db|json_rows(db,"SELECT json_object('revision',revision,'date',updated_at,'data',json(content_json)) FROM tavern_edits
-        WHERE asset_id=? ORDER BY updated_at DESC,rowid DESC LIMIT 8",[id])).await?;
-    Ok(Json(json!({"items":items})))
-}
 pub async fn downloads(State(app): State<App>) -> Result<Json<Value>, ApiError> {
     let items=read(app,|db|json_rows(db,"SELECT json_object('taskId',t.task_id,'source',t.source,'workId',t.work_id,'chapterId',t.chapter_id,'variant',t.variant,
         'status',t.status,'failureCode',t.failure_code,'workTitle',coalesce(w.title,t.work_id),'chapterTitle',coalesce(c.title,t.chapter_id),

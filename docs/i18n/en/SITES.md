@@ -10,7 +10,7 @@ Reading, playback, comments, subscriptions and downloads vary by site. Check wha
 
 Update checks ask before removing withdrawn official plugins, their settings, login sessions and stored files. Downloaded content is retained, and personal plugins are unaffected.
 
-Enable **Remember filters** and apply your selection to reuse it the next time you open the same site search or feed. Dates include both endpoints and exclude works without a recognizable date. itch.io search can filter by author and genre. KUN Galgame search can filter by resource platform and language. E-Hentai lets you filter by a minimum rating of 0–5 stars.
+Enable **Remember filters** and apply your selection to reuse it the next time you open the same site search or feed. Dates include both endpoints and exclude works without a recognizable date.E-Hentai lets you filter by a minimum rating of 0–5 stars.
 
 On E-Hentai, nhentai, JM and WNACG, choose **Select tags** in the work details, select at least two tags, then search for works that have all of them. JM supports this for ordinary tags only.
 
@@ -36,9 +36,8 @@ When you sign in to PicACG (哔咔漫画) manually, the app keeps a session toke
 | Live streams | Stripchat 亚洲直播 · CAM4 · SOOP · XloveCam · SinParty |
 | Creator communities | Pixiv · Reddit · X / Twitter · myfans.jp · pixivFANBOX · Telegram |
 | Novels | Cool18 · Book18 · Canovel · 69story · Literotica · Lush Stories · StoriesOnline |
-| Tavern | Chub AI · Character Tavern · RisuRealm |
-| Game resources | KUN Galgame · GalgameX · 次元茶馆 · Shuishi Games |
-| Online games | itch.io · Gamcore |
+
+
 
 Shuishi Games supports editor picks, resource updates, tag filters and game search. Resource links open the original download page, where users complete the math challenge and Turnstile (when enabled). The app does not resolve or store temporary file URLs.
 
@@ -79,9 +78,9 @@ Only information supplied by the provider is shown; images and magnets may be un
 
 Switch between JavBus and JavDB on the information page; ratings appear when supplied by the provider.
 
-## Tavern conversations
+## Tavern (character cards and lorebooks)
 
-Get character cards and lorebooks from Chub AI, Character Tavern and RisuRealm. On the Tavern page you can also import PNG or JSON cards, JSON lorebooks and conversations exported by this app. Character Tavern supports sorting, included or excluded tags, token length, lorebook and original-content filters. RisuRealm uses only its public search pages and documented guest download API; it publishes no separate NSFW filter, so original adult markers are preserved.
+The built-in tavern sources (Chub AI, Character Tavern and RisuRealm) have been removed. On the Tavern page you can import PNG or JSON cards, JSON lorebooks and conversations exported by this app. Native clients (Android, Windows, Linux, iOS, macOS) keep the Tavern page and AI creation; the Web client no longer includes the tavern module.
 
 Create cards and lorebooks on the Tavern page using a description or structured fields. Use the library to edit imported resources and manage saved items. AI creation sends your description and the draft being revised to your selected model. Request further changes and review the draft before saving. Test world-book triggers with a sample message. Conversation controls let you edit story memory and inspect the latest prompt from the current visit. Drafts are saved on this device while you edit. Reopen the same resource version to resume. For a world book, you can generate an outline first, request entries in batches and choose which changes to apply. A trigger test shows matching keywords and why other entries were skipped.
 

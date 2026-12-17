@@ -10,12 +10,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import {stripRetiredFields} from '@hentai-park/source-contract';
 import { validateManifest,isSourceKey,sourceContract } from '@hentai-park/source-contract';
 import type {PluginManifest} from '@hentai-park/source-contract';
-import {normalizeConnectionEndpoint,validateConnectionSecrets} from './tavern-connections.js';
-import {validateWorldbookTermPack} from './worldbook-terms.js';
-import {tavernSettings as validateTavernConfiguration} from './tavern-prompt.js';
 type Row = Record<string, unknown>;
-export interface TavernConnectionSecretSnapshot {connection_id:string;api_key:string;key_endpoint:string;updated_at:string;version:number;}
-export interface PreparedTavernConnectionSecret {connection_id:string;secret_cipher:string;key_endpoint:string;updated_at:string;version:number;}
 type Validator = (value: unknown, field: string) => SQLInputValue;
 type Table = {
     table: string;
@@ -142,21 +137,6 @@ function jsonValue(value: unknown, field: string, allowSecrets = false): string 
     return JSON.stringify(clean(parsed, field, false, allowSecrets));
 }
 const json: Validator = (value, field) => jsonValue(value, field);
-const tavernSettings:Validator=(value,field)=>{
-    if(typeof value!=='string'||Buffer.byteLength(value)>128000)invalid(field);let parsed:Row;try{parsed=object(JSON.parse(value),field);}catch{invalid(field);}
-    const allowed=['userName','persona','memory','notes','tags','systemPrompt','castIds','speakerId','title','parentId','worldbookIds','contextTokens','maxTokens','temperature'];if(Object.keys(parsed).some(key=>!allowed.includes(key)))invalid(field);
-    for(const key of ['userName','persona','systemPrompt','memory'])if(parsed[key]!==undefined&&(typeof parsed[key]!=='string'||String(parsed[key]).length>(key==='userName'?256:20000)||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(String(parsed[key]))))invalid(field);
-    if(parsed.worldbookIds!==undefined&&(!Array.isArray(parsed.worldbookIds)||parsed.worldbookIds.length>100||parsed.worldbookIds.some(id=>typeof id!=='string'||!id||id.length>512)))invalid(field);
-    for(const key of ['contextTokens','maxTokens'])if(parsed[key]!==undefined&&(!Number.isSafeInteger(parsed[key])||Number(parsed[key])<1||Number(parsed[key])>2000000))invalid(field);
-    if(parsed.temperature!==undefined&&(typeof parsed.temperature!=='number'||!Number.isFinite(parsed.temperature)||parsed.temperature<0||parsed.temperature>2))invalid(field);
-    try{return JSON.stringify(validateTavernConfiguration(parsed));}catch{invalid(field);}
-};
-const connectionId:Validator=(value,field)=>text(value,field,128)||invalid(field);
-const connectionEndpoint:Validator=(value,field)=>{try{return normalizeConnectionEndpoint(value);}catch{invalid(field);}};
-const bindingEndpoint:Validator=(value,field)=>value===''?'':connectionEndpoint(value,field);
-const connectionKey:Validator=(value,field)=>{const key=text(value,field,4096);if(/[\r\n\t]/.test(key))invalid(field);return key;};
-const bounded=(min:number,max:number,whole=true):Validator=>(value,field)=>{if(typeof value!=='number'||!Number.isFinite(value)||value<min||value>max||whole&&!Number.isSafeInteger(value))invalid(field);return value;};
-const termPayload:Validator=(value,field)=>{if(typeof value!=='string'||Buffer.byteLength(value)>8*1024*1024)invalid(field);try{return JSON.stringify(validateWorldbookTermPack(JSON.parse(value)));}catch{invalid(field);}};
 const capabilities: Validator = (value, field) => {
     const encoded = jsonValue(value, field);
     const row = object(JSON.parse(encoded), field);
@@ -191,12 +171,6 @@ const tables: Record<string, Table> = {
     categories: { table: 'categories', key: ['id'], updated: 'updated_at', fields: { id: identifier, name: required, sort:number, created_at: timestamp, ...common } },
     history: { table: 'history', key: ['scope_key'], updated: 'updated_at', fields: { source, work_id: identifier, chapter_id: nullable(identifier), chapter_title: nullable(string), page: nullable(integer), page_count: nullable(integer), position: nullable(number), updated_at: timestamp, scope_key: resource } },
     novelNotes:{table:'novel_notes',key:['id'],updated:'updated_at',fields:{id:identifier,source,work_id:identifier,chapter_id:identifier,offset:integer,end_offset:integer,quote:string,note:string,bookmark:bool,...common}},
-    tavernAssets:{table:'tavern_assets',key:['asset_id'],updated:'updated_at',fields:{asset_id:identifier,source,work_id:identifier,kind:enumOf(['character','lorebook']),format:enumOf(['json','png']),data_json:json,...common}},
-    tavernEdits:{table:'tavern_edits',key:['revision'],updated:'updated_at',fields:{revision:identifier,asset_id:identifier,updated_at:timestamp,content_json:json}},
-    tavernConversations:{table:'tavern_conversations',key:['conversation_id'],updated:'updated_at',fields:{conversation_id:identifier,asset_id:identifier,messages_json:json,settings_json:tavernSettings,...common}},
-    tavernConnections:{table:'tavern_connections',key:['connection_id'],updated:'updated_at',fields:{connection_id:connectionId,endpoint:connectionEndpoint,model:(value,field)=>text(value,field,200).trim()||invalid(field),temperature:bounded(0,2,false),max_tokens:bounded(1,32768),context_tokens:bounded(1024,2000000),updated_at:timestamp,version:bounded(1,Number.MAX_SAFE_INTEGER)}},
-    worldbookTerms:{table:'worldbook_term_packs',key:['locale'],updated:'updated_at',fields:{locale:enumOf(['zh-Hans','zh-Hant','en','ja','ko','es','ru','ar']),pack_version:required,payload_json:termPayload,updated_at:timestamp,version:bounded(1,Number.MAX_SAFE_INTEGER)}},
-    tavernConnectionSecrets:{table:'tavern_connections',key:['connection_id'],updated:'updated_at',fields:{connection_id:connectionId,api_key:connectionKey,key_endpoint:bindingEndpoint,updated_at:timestamp,version:bounded(1,Number.MAX_SAFE_INTEGER)}},
     library: { table: 'work_collections', key: ['source', 'work_id'], updated: 'updated_at', fields: { source, work_id: identifier, favorite: bool, favorited_at: nullable(timestamp), category_ids_json: json, ...common, resource_key: resource } },
     subscriptions: { table: 'subscriptions', key: ['subscription_id'], updated: 'updated_at', fields: { subscription_id: identifier, source, dimension: identifier, target: subscriptionTarget, resource_key: resource, enabled: bool, notify: bool, baseline: nullable(string), last_success: nullable(timestamp), next_due: nullable(timestamp), failures: integer, context_hash: nullable(string), deleted_at:nullable(timestamp), ...common } },
     subscriptionSeen: { table: 'subscription_seen', key: ['subscription_id', 'content_id'], fields: { subscription_id: identifier, content_id: required, observed_at: timestamp, content_version: nullable(string) } },
@@ -207,9 +181,11 @@ const tables: Record<string, Table> = {
     accounts: { table: 'source_accounts', key: ['source'], updated: 'updated_at', fields: { source, account_json: (value, field) => jsonValue(value, field, true), updated_at: timestamp } },
     downloads: { table: 'download_tasks', key: ['task_id'], fields: { line_key:nullable((value,field)=>typeof value==='string' && /^[0-9a-f]{64}$/.test(value) ? value : invalid(field)),recording_json:nullable(json),task_id: resource, source, work_id: identifier, chapter_id: identifier, variant, resource_key: resource, idempotency_key: resource, status: enumOf(['queued', 'running', 'paused', 'completed', 'failed', 'cancelling', 'cancelled']), completed_count: integer, total_count: integer, bytes: integer, speed: nullable(number), failure_code: nullable(required), retry_count: integer, recoverable: bool, created_at: timestamp, ...common } },
 };
-const defaults = ['sourceRegistry', 'sourceSettings', 'works', 'chapters', 'categories', 'history', 'novelNotes', 'tavernAssets', 'tavernEdits', 'tavernConversations','tavernConnections','worldbookTerms', 'library', 'subscriptions', 'subscriptionSeen', 'subscriptionEvents', 'subscriptionEventTargets', 'eventReadStates', 'settings'];
-function includes(value: unknown): string[] {
-    if (!Array.isArray(value) || value.length > 32 || value.some(item => typeof item !== 'string' || !(item in tables) && item !== 'cookies') || new Set(value).size !== value.length)
+const defaults = ['sourceRegistry', 'sourceSettings', 'works', 'chapters', 'categories', 'history', 'novelNotes', 'library', 'subscriptions', 'subscriptionSeen', 'subscriptionEvents', 'subscriptionEventTargets', 'eventReadStates', 'settings'];
+// 酒馆模块已从 Web 端移除；导入历史备份时这些分区按原样跳过，其余分区照常恢复。
+const retired = new Set(['tavernAssets', 'tavernEdits', 'tavernConversations', 'tavernConnections', 'tavernConnectionSecrets', 'worldbookTerms']);
+function includes(value: unknown, allowRetired = false): string[] {
+    if (!Array.isArray(value) || value.length > 32 || value.some(item => typeof item !== 'string' || (!(item in tables) && item !== 'cookies' && !(allowRetired && retired.has(item)))) || new Set(value).size !== value.length)
         invalid('include');
     return value as string[];
 }
@@ -248,9 +224,6 @@ function checkReferences(db: DatabaseSync, name: string, row: Row) {
     if (['sourceSettings', 'accounts', 'subscriptions', 'cookies'].includes(name))
         require('source_registry', ['source'], [row.source]);
     if(name==='sourceSettings'){const manifest=JSON.parse(String(db.prepare('SELECT manifest_json FROM source_registry WHERE source=?').get(String(row.source))!.manifest_json));ordinarySourceSettings(manifest,JSON.parse(String(row.settings_json)));}
-    if(name==='tavernConversations'||name==='tavernEdits')require('tavern_assets',['asset_id'],[row.asset_id]);
-    if(name==='tavernConnectionSecrets')require('tavern_connections',['connection_id'],[row.connection_id]);
-    if(name==='worldbookTerms'){const payload=JSON.parse(String(row.payload_json));if(payload.locale!==row.locale||payload.version!==row.pack_version)invalid('worldbookTerms.identity');}
     if(name==='novelNotes')require('chapters',['source','work_id','chapter_id'],[row.source,row.work_id,row.chapter_id]);
     if (['chapters', 'history', 'library', 'downloads'].includes(name))
         require('works', ['source', 'work_id'], [row.source, row.work_id]);
@@ -285,10 +258,6 @@ function checkReferences(db: DatabaseSync, name: string, row: Row) {
         require('domain_events', ['event_id'], [row.event_id]);
 }
 function upsert(db: DatabaseSync, descriptor: Table, row: Row) {
-    if(['worldbook_term_packs','tavern_connections'].includes(descriptor.table)){
-        const key=descriptor.key[0]!,prior=db.prepare(`SELECT * FROM ${descriptor.table} WHERE ${key}=?`).get(String(row[key]));
-        if(prior&&String(row.updated_at)>=String(prior.updated_at)){const changed=Object.keys(descriptor.fields).some(field=>![key,'version','updated_at'].includes(field)&&row[field]!==prior[field]);row.version=Math.max(Number(row.version),Number(prior.version)+(changed?1:0));}
-    }
     if (descriptor.table === 'chapters') {
         const prior = db.prepare('SELECT * FROM chapters WHERE source=? AND work_id=? AND chapter_id=?').get(String(row.source), String(row.work_id), String(row.chapter_id)) as Row | undefined;
         if (prior && String(prior.progress_updated_at ?? '') > String(row.progress_updated_at ?? ''))
@@ -313,11 +282,8 @@ function upsert(db: DatabaseSync, descriptor: Table, row: Row) {
     const conflict=update.length?`DO UPDATE SET ${update.map(column => `${column}=excluded.${column}`).join(',')}${where}`:'DO NOTHING';
     db.prepare(`INSERT INTO ${descriptor.table}(${columns.join(',')}) VALUES(${columns.map(() => '?').join(',')}) ON CONFLICT(${descriptor.key.join(',')}) ${conflict}`).run(...columns.map(column => row[column]) as SQLInputValue[]);
 }
-export function exportBackup(db: DatabaseSync, include: string[] = defaults, privateSnapshots?:Record<string,Row>,sourceSettingsSnapshots?:Record<string,{settings:Row;updatedAt:string}>,connectionSecretSnapshots?:TavernConnectionSecretSnapshot[]): Row {
+export function exportBackup(db: DatabaseSync, include: string[] = defaults, privateSnapshots?:Record<string,Row>,sourceSettingsSnapshots?:Record<string,{settings:Row;updatedAt:string}>): Row {
     const selected = includes(include);
-    if (selected.includes('tavernEdits') && db.prepare(
-        'SELECT 1 FROM tavern_edits e LEFT JOIN tavern_assets a ON a.asset_id=e.asset_id WHERE a.asset_id IS NULL LIMIT 1',
-    ).get()) invalid('tavernEdits.reference');
     const payload: Row = { manifest: { format: 'hentai-park-web-backup', version: 1, createdAt: new Date().toISOString(), includes: selected } };
     const downloadLines: Record<string,string> = Object.create(null);
     // Older catalogs persisted an empty optional source category on some works.
@@ -338,13 +304,6 @@ export function exportBackup(db: DatabaseSync, include: string[] = defaults, pri
         return category;
     };
     for (const name of selected) {
-        if(name==='tavernConnectionSecrets'){
-            const stored=db.prepare('SELECT connection_id,secret_cipher FROM tavern_connections').all();
-            if(connectionSecretSnapshots===undefined&&stored.some(row=>Boolean(row.secret_cipher)))invalid('tavernConnectionSecrets.snapshotRequired');
-            const rows=(connectionSecretSnapshots??[]).map((row,index)=>fieldsRow(row as unknown as Row,tables[name]!,name+'['+index+']'));
-            try{validateConnectionSecrets(rows);}catch{invalid(name);}
-            const ids=new Set(rows.map(row=>String(row.connection_id)));if(stored.some(row=>Boolean(row.secret_cipher)&&!ids.has(String(row.connection_id)))||rows.some(row=>!stored.some(record=>record.connection_id===row.connection_id)))invalid('tavernConnectionSecrets.snapshot');payload[name]=rows;continue;
-        }
         if (name === 'cookies') {
             const rows=privateSnapshots?Object.entries(privateSnapshots).map(([source,state])=>({source,account_json:JSON.stringify(state),updated_at:new Date().toISOString()})):db.prepare('SELECT * FROM source_accounts').all() as unknown as Row[];
             payload.cookies = rows.flatMap(row => { const account = object(JSON.parse(privateSnapshots?String(row.account_json):volumeKey(db).open('account_json:'+row.source,String(row.account_json))), 'account'); return account.cookies === undefined ? [] : [{ source: row.source, cookies: clean(account.cookies, 'cookies', true, true), updated_at: row.updated_at }]; });
@@ -368,11 +327,7 @@ export function exportBackup(db: DatabaseSync, include: string[] = defaults, pri
                     }
                     result[key] = key === 'manifest_json'
                         ? JSON.stringify(parsed)
-                        : name === 'tavernConversations' && key === 'settings_json'
-                            ? tavernSettings(JSON.stringify(parsed), `${name}.${key}`)
-                            : name === 'worldbookTerms' && key === 'payload_json'
-                                ? termPayload(JSON.stringify(parsed), `${name}.${key}`)
-                                : JSON.stringify(clean(parsed, `${name}.${key}`, true, name === 'accounts'));
+                        : JSON.stringify(clean(parsed, `${name}.${key}`, true, name === 'accounts'));
                 }
                 else if (key === 'cover' && value !== null) {
                     try {
@@ -400,23 +355,7 @@ export function exportBackup(db: DatabaseSync, include: string[] = defaults, pri
     if (Object.keys(downloadLines).length) (payload.manifest as Row).downloadLines = downloadLines;
     return payload;
 }
-function connectionPreparations(db:DatabaseSync,rows:Row[],input:PreparedTavernConnectionSecret[]|undefined){
-    try{validateConnectionSecrets(rows);}catch{invalid('tavernConnectionSecrets');}
-    if(!rows.length){if(input?.length)invalid('tavernConnectionSecrets.preparation');return new Map<string,PreparedTavernConnectionSecret>();}
-    if(!Array.isArray(input)||input.length!==rows.length)invalid('tavernConnectionSecrets.preparation');
-    const prepared=new Map<string,PreparedTavernConnectionSecret>();
-    for(const item of input){const row=object(item,'tavernConnectionSecrets.preparation');if(Object.keys(row).some(key=>!['connection_id','secret_cipher','key_endpoint','updated_at','version'].includes(key)))invalid('tavernConnectionSecrets.preparation');const plain=rows.find(value=>value.connection_id===row.connection_id);if(!plain||prepared.has(String(row.connection_id))||row.key_endpoint!==plain.key_endpoint||row.updated_at!==plain.updated_at||row.version!==plain.version||typeof row.secret_cipher!=='string'||row.secret_cipher.length>32768||Boolean(row.secret_cipher)!==Boolean(plain.api_key))invalid('tavernConnectionSecrets.preparation');
-        if(row.secret_cipher){
-            // 在目标实例验证密钥与具体连接的绑定，不能仅检查序列化后的字段形状。
-            const purpose='model:'+JSON.stringify([row.connection_id,row.key_endpoint]);
-            try{
-                if(volumeKey(db).open(purpose,row.secret_cipher)!==plain.api_key)invalid('cipher');
-            }catch{invalid('tavernConnectionSecrets.cipher');}
-        }
-        prepared.set(String(row.connection_id),row as unknown as PreparedTavernConnectionSecret);
-    }return prepared;
-}
-function mergeBackup(db: DatabaseSync, value: unknown, observe?: (name:string,before:Row|undefined,incoming:Row,after:Row|undefined,remapped:boolean)=>void,connectionSecrets?:PreparedTavernConnectionSecret[]): {
+function mergeBackup(db: DatabaseSync, value: unknown, observe?: (name:string,before:Row|undefined,incoming:Row,after:Row|undefined,remapped:boolean)=>void): {
     imported: true;
     counts: Record<string, number>;
     restoredSourcesDisabled: boolean;
@@ -427,9 +366,9 @@ function mergeBackup(db: DatabaseSync, value: unknown, observe?: (name:string,be
         invalid('manifest');
     timestamp(manifestValue.createdAt, 'manifest.createdAt');
     const names = Object.keys(backup).filter(key => key !== 'manifest');
-    const selected = includes(names);
+    const selected = includes(names, true);
     if (manifestValue.includes !== undefined) {
-        const declared = includes(manifestValue.includes);
+        const declared = includes(manifestValue.includes, true);
         if (declared.length !== selected.length || declared.some(name => !selected.includes(name)))
             invalid('manifest.includes');
     }
@@ -438,6 +377,7 @@ function mergeBackup(db: DatabaseSync, value: unknown, observe?: (name:string,be
     if (downloadLines.size && !selected.includes('downloads')) invalid('manifest.downloadLines');
     let total = 0;
     for (const name of selected) {
+        if (retired.has(name)) continue;
         const rows = backup[name];
         if (!Array.isArray(rows) || (total += rows.length) > maxRows)
             invalid(name);
@@ -482,7 +422,6 @@ function mergeBackup(db: DatabaseSync, value: unknown, observe?: (name:string,be
         });
     }
     if (downloadLines.size) invalid('manifest.downloadLines');
-    const encrypted=connectionPreparations(db,prepared.tavernConnectionSecrets??[],connectionSecrets);
     const counts: Record<string, number> = {};
     const savepoint = `backup_${randomUUID().replaceAll('-', '')}`;
     db.exec(`SAVEPOINT ${savepoint}`);
@@ -511,18 +450,14 @@ function mergeBackup(db: DatabaseSync, value: unknown, observe?: (name:string,be
             counts[name] = 0;
             for (const row of rows) {
                 const before=observe?mergeSnapshot(db,name,row):undefined;
-                const incoming=observe?structuredClone(name==='tavernConnectionSecrets'?encrypted.get(String(row.connection_id))! as unknown as Row:row):undefined;
+                const incoming=observe?structuredClone(row):undefined;
                 checkReferences(db, name, row);
                 if (name === 'subscriptionEvents') {
                     const existing = db.prepare('SELECT aggregate_type,aggregate_id FROM domain_events WHERE event_id=?').get(String(row.event_id)) as Row | undefined;
                     if (existing && (existing.aggregate_type !== 'subscription' || existing.aggregate_id !== row.subscription_id))
                         invalid('subscriptionEvents.event_id');
                 }
-                if(name==='tavernConnectionSecrets'){
-                    const secret=encrypted.get(String(row.connection_id))!;
-                    db.prepare('UPDATE tavern_connections SET secret_cipher=?,key_endpoint=?,updated_at=?,version=MAX(version,?)+1 WHERE connection_id=? AND updated_at<=?').run(secret.secret_cipher,secret.key_endpoint,secret.updated_at,secret.version,secret.connection_id,secret.updated_at);
-                }
-                else if (name === 'cookies') {
+                if (name === 'cookies') {
                     const prior = db.prepare('SELECT account_json FROM source_accounts WHERE source=?').get(String(row.source)) as Row | undefined;
                     const account = prior ? object(JSON.parse(volumeKey(db).open('account_json:'+row.source,String(prior.account_json))), 'account') : {};
                     db.prepare('INSERT INTO source_accounts(source,account_json,updated_at) VALUES(?,?,?) ON CONFLICT(source) DO UPDATE SET account_json=excluded.account_json,updated_at=excluded.updated_at').run(String(row.source), volumeKey(db).seal('account_json:'+row.source,JSON.stringify({ ...account, cookies: row.cookies })), String(row.updated_at));
@@ -557,13 +492,12 @@ function mergeBackup(db: DatabaseSync, value: unknown, observe?: (name:string,be
 }
 
 
-export function importBackup(db:DatabaseSync,value:unknown,connectionSecrets?:PreparedTavernConnectionSecret[]){return mergeBackup(db,value,undefined,connectionSecrets);}
+export function importBackup(db:DatabaseSync,value:unknown){return mergeBackup(db,value);}
 
 /** Both preview and commit call this before touching the real database or private store. */
 export async function preparePrivateBackup(db:DatabaseSync,value:unknown,validatePrivate:(manifest:PluginManifest,payload:unknown,options:{includeAccounts?:boolean;includeCookies?:boolean})=>unknown){
     try{
     const backup=object(value,'backup');const states=new Map<string,Row>();
-    if(backup.tavernConnectionSecrets!==undefined){if(!Array.isArray(backup.tavernConnectionSecrets))invalid('tavernConnectionSecrets');const rows=backup.tavernConnectionSecrets.map((row,index)=>fieldsRow(object(row,'tavernConnectionSecrets'),tables.tavernConnectionSecrets!,'tavernConnectionSecrets['+index+']'));validateConnectionSecrets(rows);}
     const getManifest=(key:string):PluginManifest=>{const imported=Array.isArray(backup.sourceRegistry)?backup.sourceRegistry.find((row:Row)=>row.source===key):undefined;const current=db.prepare('SELECT manifest_json FROM source_registry WHERE source=?').get(key);const encoded=imported?.manifest_json??current?.manifest_json;if(typeof encoded!=='string')invalid('private.source');const manifest=JSON.parse(encoded);validateManifest(manifest);return manifest;};
     for(const item of Array.isArray(backup.sourceSettings)?backup.sourceSettings:[]){const row=object(item,'sourceSettings'),key=String(source(row.source,'sourceSettings.source')),manifest=getManifest(key),settings=ordinarySourceSettings(manifest,JSON.parse(String(row.settings_json)));await validatePrivate(manifest,{source:key,settings},{includeAccounts:true});}
     for(const item of Array.isArray(backup.accounts)?backup.accounts:[]){const row=object(item,'accounts');const key=String(source(row.source,'accounts.source'));states.set(key,{...object(JSON.parse(String(row.account_json)),'account'),source:key});}
@@ -575,7 +509,6 @@ export async function preparePrivateBackup(db:DatabaseSync,value:unknown,validat
 export interface BackupPartitionPreview {incoming:number;added:number;replaced:number;retained:number;conflicts:number;}
 const emptyPreview=():BackupPartitionPreview=>({incoming:0,added:0,replaced:0,retained:0,conflicts:0});
 function mergeSnapshot(db:DatabaseSync,name:string,row:Row):Row|undefined{
-    if(name==='tavernConnectionSecrets')return db.prepare('SELECT connection_id,secret_cipher,key_endpoint,updated_at,version FROM tavern_connections WHERE connection_id=?').get(String(row.connection_id)) as Row|undefined;
     if(name==='cookies'){const record=db.prepare('SELECT account_json,updated_at FROM source_accounts WHERE source=?').get(String(row.source));if(!record)return undefined;const account=object(JSON.parse(volumeKey(db).open('account_json:'+row.source,String(record.account_json))),'account');return {source:row.source,cookies:account.cookies??null,updated_at:record.updated_at};}
     const descriptor=tables[name]!;const keys=name==='downloads'?['source','work_id','chapter_id','variant']:descriptor.key;
     const stored=db.prepare(`SELECT ${Object.keys(descriptor.fields).join(',')} FROM ${descriptor.table} WHERE ${keys.map(key=>key+'=?').join(' AND ')}`).get(...keys.map(key=>row[key]) as SQLInputValue[]) as Row|undefined;
@@ -607,9 +540,9 @@ function previewDatabase(db:DatabaseSync):DatabaseSync{
         scratch.exec('COMMIT;PRAGMA foreign_keys=ON');return scratch;
     }catch(error){scratch.close();throw error;}
 }
-export function previewBackupImport(db:DatabaseSync,value:unknown,connectionSecrets?:PreparedTavernConnectionSecret[]){
+export function previewBackupImport(db:DatabaseSync,value:unknown){
     const scratch=previewDatabase(db);const partitions:Record<string,BackupPartitionPreview>={};
-    try{const result=mergeBackup(scratch,value,(name,before,incoming,after,remapped)=>{const summary=partitions[name]??=emptyPreview();summary.incoming++;if(!before)summary.added++;else if(isDeepStrictEqual(before,after))summary.retained++;else summary.replaced++;if(before&&(remapped||hasConflict(name,before,incoming)))summary.conflicts++;},connectionSecrets);
+    try{const result=mergeBackup(scratch,value,(name,before,incoming,after,remapped)=>{const summary=partitions[name]??=emptyPreview();summary.incoming++;if(!before)summary.added++;else if(isDeepStrictEqual(before,after))summary.retained++;else summary.replaced++;if(before&&(remapped||hasConflict(name,before,incoming)))summary.conflicts++;});
         for(const name of Object.keys(result.counts))partitions[name]??=emptyPreview();
         const totals=emptyPreview();for(const summary of Object.values(partitions))for(const key of Object.keys(totals) as Array<keyof BackupPartitionPreview>)totals[key]+=summary[key];
         return {preview:true as const,canImport:true as const,partitions,totals,restoredSourcesDisabled:result.restoredSourcesDisabled};

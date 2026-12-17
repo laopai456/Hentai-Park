@@ -10,7 +10,7 @@ import { CategoryEditor, ChapterDownloads } from '../collection-controls.js';
 import { WorkDetails, WorkFacts } from '../content-controls.js';
 import { CoverImage } from '../cover-image.js';
 import { MetadataCodeSearch } from '../ranking-search.js';
-import { GameResources, TavernSourcePanel } from '../extended-pages.js';
+import { GameResources } from '../extended-pages.js';
 import { t } from '../i18n.js';
 import { TranslateText } from '../language-tools.js';
 import { useBackDismissable } from '../native.js';
@@ -519,8 +519,6 @@ export function WorkPage({
                 {work.capabilities.onlineGame || work.capabilities.gameResources ? (
                   <GameResources key={'game:' + workIdentityKey({ source, id })} source={source} workId={id} title={work.title} online={work.capabilities.onlineGame === true} />
                 ) : null}
-                {work.capabilities.tavernAsset ? <TavernSourcePanel source={source} workId={id} /> : null}
-
                 {episodeGrid ? null : <WorkFacts work={work} />}
                 {!episodeGrid && !work.capabilities.metadataOnly ? (
                   <CategoryEditor

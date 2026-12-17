@@ -614,12 +614,6 @@ html .nav-link.active,html .tab.active { background:var(--navigation-selected);c
  html .app-shell.is-consuming .reader-canvas .media-stage { padding:0; }
  html .app-shell.is-consuming .media-stage > video { max-height:calc(100dvh - 48px); }
 }
-.tavern-messages { list-style:none; padding:0; }
-.tavern-identity { display:flex; align-items:center; gap:8px; }
-.tavern-identity img, .tavern-identity > span { width:36px; height:36px; border-radius:50%; object-fit:cover; flex:none; }
-.tavern-identity > span { display:grid; place-items:center; background:var(--control-hover); }
-.tavern-messages > li { margin-block:16px; }
-.tavern-tools { margin-top:24px; }
 .offline-content video { display:block; width:100%; max-height:75dvh; object-fit:contain; background:#10151f; }
 .offline-content audio { width:100%; }
 .album-image-open { margin-top:8px; }
@@ -641,7 +635,6 @@ html .nav-link.active,html .tab.active { background:var(--navigation-selected);c
 .file-picker-name { overflow-wrap:anywhere; font-size:13px; color:var(--browse-muted); }
 
 .breadcrumb-parent { display:inline-flex; align-items:center; gap:8px; min-width:0; max-width:100%; }
-.tavern-asset-details > section,.tavern-messages li { max-inline-size:75ch; overflow-wrap:anywhere; }
 @media(max-height:500px) and (orientation:landscape){
  html .app-shell .reader-top { padding-inline:12px; }
  html .app-shell .media-stage .media-caption { padding-inline:12px; }
@@ -670,31 +663,6 @@ html .nav-link.active,html .tab.active { background:var(--navigation-selected);c
  .reader-tools[open] > .reader-tools-body { position: absolute; inset: 100% 0 auto; max-height: 65dvh; overflow: auto; z-index: 10; box-shadow: var(--desktop-shadow); }
 }
 
-.tavern-conversation { display: flex; flex-direction: column; min-height: 520px; height: min(800px,calc(100dvh - 200px)); margin-top: 0; background: var(--browse-surface); border: 1px solid var(--browse-border); border-radius: 16px; position: relative; overflow: hidden; }
-.tavern-chat-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; gap: 12px; border-bottom: 1px solid var(--browse-border); }
-.tavern-chat-header h3 { margin: 0 0 4px; }
-.tavern-chat-header > div { min-width: 0; overflow-wrap: anywhere; }
-.tavern-chat-header p { font-size: 0.8125rem; line-height: 1.35; margin: 4px 0 0; }
-.tavern-chat-header > button { flex-shrink: 0; align-self: flex-start; }
-.tavern-chat-header span { color: var(--browse-muted); font-size: 12px; }
-.tavern-conversation .tavern-messages { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 24px; margin: 0; list-style: none; }
-.tavern-messages li { max-width: 72ch; margin-bottom: 24px; padding: 0; border: 0; background: transparent; line-height: 1.75; } .tavern-messages li[data-role="user"] { margin-inline-start: auto; max-width: 85%; padding: 12px 16px; background: var(--control-hover); border-radius: 16px 16px 4px 16px; } .tavern-messages li > strong { font-size: 12px; color: var(--browse-muted); } .tavern-messages li > p { margin: 6px 0 0; }
-.tavern-composer { flex-shrink: 0; display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: 8px; margin: 12px 20px; padding: 8px; border: 1px solid var(--browse-border); border-radius: 16px; background: var(--browse-surface); }
-.tavern-composer .action-row { margin: 0; gap: 4px; } .tavern-composer > p { grid-column: 1 / -1; font-size: 12px; margin: 4px; }
-.tavern-composer textarea { min-height: 56px !important; max-height: 160px; resize: vertical; border: 0 !important; outline-offset: 0; }
-.tavern-composer label { max-width: none !important; }
-.tavern-conversation .tavern-tools:not([hidden]) { position: absolute; inset: 72px 0 0 auto; width: min(480px,100%); overflow: auto; padding: 20px; background: var(--browse-surface); border-inline-start: 1px solid var(--browse-border); z-index: 4; box-shadow: var(--desktop-shadow); }
-.tavern-tools[hidden] { display: none; }
-.tavern-editor { display: grid; gap: 16px; max-inline-size: 72ch; margin-inline: auto; }
-.tavern-editor .form-row { display: grid; max-width: none; gap: 6px; min-width: 0; }
-.tavern-editor input:not([type=checkbox]),.tavern-editor textarea { border: 1px solid var(--control-input-border); border-radius: 8px; background: var(--browse-surface); color: inherit; padding: 8px 10px; font: inherit; }
-.tavern-editor input[type=checkbox] { width: auto; }
-.tavern-editor h4, .tavern-editor h5 { margin: 0; }
-.tavern-entry-editor { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--browse-border); }
-.tavern-editor textarea, .tavern-editor input { width: 100%; box-sizing: border-box; }
-.tavern-connection-hint { margin: 0; padding: 8px 20px; }
-.tavern-connection-hint p { margin: 0; }
-@media (max-width:839px) { .tavern-conversation { min-height: 380px; height: calc(100dvh - 190px); } .tavern-conversation .tavern-messages { padding: 16px; } .tavern-composer { padding: 12px; } }
 .album-media-skeleton { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr)); gap:12px; }
 .album-media-skeleton > .work-preview-skeleton { aspect-ratio:1; border-radius:10px; }
 

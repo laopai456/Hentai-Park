@@ -158,7 +158,7 @@ SSE 帧的 `id` 是全局 `sequence`，`event` 是事件类型，`data` 包含�
 
 备份不包含临时签名 URL、运行中租约、缓存、反搜上传内容和短期验证 HTML。诊断输出必须脱敏 Cookie、Token、签名 URL、AI 密钥和私有内容。
 
-导出 body 为 `{include?}`，导入为 `{backup, requestKey}`。默认包含 `sourceRegistry`、`sourceSettings`、`works`、`chapters`、`categories`、`history`、`library`、`subscriptions`、`subscriptionSeen`、`subscriptionEvents`、`eventReadStates`、`novelNotes`、`tavernAssets`、`tavernConversations`、`subscriptionEventTargets`、`settings`；只有显式选择才加入 `accounts`、`cookies`、`downloads`。账号和 Cookie 是用户选择的敏感持久数据，不能进入默认备份或诊断。导出响应顶层 `requestId` 不是备份业务字段，保存或导入时剔除该响应元数据。格式固定为 `manifest.format='hentai-park-web-backup'`、`manifest.version=1`，`manifest.includes` 与实际数据分区一致。
+导出 body 为 `{include?}`，导入为 `{backup, requestKey}`。默认包含 `sourceRegistry`、`sourceSettings`、`works`、`chapters`、`categories`、`history`、`library`、`subscriptions`、`subscriptionSeen`、`subscriptionEvents`、`eventReadStates`、`novelNotes`、`subscriptionEventTargets`、`settings`；只有显式选择才加入 `accounts`、`cookies`、`downloads`。账号和 Cookie 是用户选择的敏感持久数据，不能进入默认备份或诊断。导出响应顶层 `requestId` 不是备份业务字段，保存或导入时剔除该响应元数据。格式固定为 `manifest.format='hentai-park-web-backup'`、`manifest.version=1`，`manifest.includes` 与实际数据分区一致。酒馆相关分区（`tavernAssets`、`tavernEdits`、`tavernConversations`、`tavernConnections`、`tavernConnectionSecrets`、`worldbookTerms`）已随酒馆模块移除：导出不再产生，导入历史备份时按原样跳过、其余分区照常恢复。
 
 导入预览 body 仅为 `{backup}`，沿用实例会话及 Server CSRF 校验，无业务 `requestKey`。成功返回 `{preview:true,canImport:true,partitions,totals,restoredSourcesDisabled,requestId}`；`partitions` 以备份分区名为键，每项为 `{incoming,added,replaced,retained,conflicts}`，`totals` 为对应计数之和。`added/replaced/retained` 互斥且合计为 `incoming`；`conflicts` 为已有同身份数据的业务值不同或订阅自然身份重映射的行数，属于重叠提示计数，合并规则可自动处理，不表示额外行或阻止导入。纯时间戳与版本差异不单独计为业务冲突。
 
@@ -229,7 +229,7 @@ legacy参数仅在source-runtime单一适配器转换：metadataDetail接收(id,
 - 人工验证复用 `/source-logins/:id` 的 `frame`、`status`、`control`、`complete` 和 DELETE。拖动使用 `fromX/fromY`、`toX/toY`。完成时检查主文档、站点声明的就绪条件和 Cookie，成功返回 `verification: "completed"`，发送 `account.updated` 事件并标明 `operation: "sources.verify-browser"`。原读取由发起页面恢复一次。取消不导入会话。
 - GET/PATCH /sources/:key/settings 为实际Host设置，PATCH带settings、version、requestKey。GET /sources/:key/account、POST logout/managed；managed必须confirmed。网页登录使用login-browser及source-logins下的frame/control/complete/DELETE，只导入声明的Cookie和localStorage键。
 - GET /works/:source/:workId/content、comments、related、thumbnails、magnets、interaction、media-choices/:chapterId、navigation/:chapterId 消费公开详情。原站互动POST必须confirmed，应用收藏保持独立。
-- channels下的normalize、targets、saved、posts与独立albums分别提供；posts/:source/:workId不假定普通detail存在。游戏、酒馆与live-chat使用各自受控服务，不把秘密描述符交给浏览器。
+- channels下的normalize、targets、saved、posts与独立albums分别提供；posts/:source/:workId不假定普通detail存在。游戏与live-chat使用各自受控服务，不把秘密描述符交给浏览器。
 - POST /media/:token/renew按服务器资源身份重新解析并续期，返回token/expiresAt/changed。源写入、锁定和注销撤销旧授权与在途请求；HLS只能读取注册子资源。
 - GET /offline/:taskId及其files/:id仅从已完成本地任务读取，支持HEAD/Range，源停用或断网不重新解析来源。data-transfer支持CBZ导入、CBZ/PDF导出，恢复图像transform后才生成PDF。
 - POST /recordings需source/workId/chapterId、confirmed、durationSeconds(1..3600)、maxBytes(1MiB..2GiB)、requestKey。POST /recordings/:id/stop保留已提交分片并结束；普通直播下载仍拒绝。
@@ -237,12 +237,10 @@ legacy参数仅在source-runtime单一适配器转换：metadataDetail接收(id,
 - subscription-events提供带稳定内容身份、关联目标及跳转信息的更新；events/read只接eventIds。目标先normalize，再query/check；基线扫描游标可恢复，账号/设置/插件语义变化重建基线。
 - translate与search/translate仅在启用内容翻译且本次confirmed时向固定翻译服务发送选定文字。tag-packs导入/导出/删除按来源和语言分区，原文与搜索身份不变。
 
-旧版 GET 导出同样拒绝账号、Cookie 和模型密钥分区。备份导出响应是纯备份文件，请求跟踪号仅在响应头。源设置从Host读取只读快照；source_settings/source_accounts只保存待导入队列，成功持久恢复后消费。普通源设置不包含密码声明或内部账号标志；账户/Cookie须显式选择。预览与提交均做私有结构校验，提交按当时数据库状态重新计算合并。
+旧版 GET 导出同样拒绝账号和 Cookie 分区。备份导出响应是纯备份文件，请求跟踪号仅在响应头。源设置从Host读取只读快照；source_settings/source_accounts只保存待导入队列，成功持久恢复后消费。普通源设置不包含密码声明或内部账号标志；账户/Cookie须显式选择。预览与提交均做私有结构校验，提交按当时数据库状态重新计算合并。
 
 
-## 模型连接与词包管理
-
-`GET/POST /api/v1/tavern/connections`和按ID的DELETE管理独立模型连接；只返回hasKey，不返回明文密钥。HTTPS提供方可使用显式端口；仅Local或部署明确开启时允许精确HTTP回环地址，HTTP连接禁止密钥、认证头和重定向。`worldbook-term-packs`保留原schema2，条目翻译prepare只生成可验证占位文本，由用户显式确认翻译。
+## 标签词包
 
 `GET /api/v1/tag-packs/available`读取固定官方索引；`POST /api/v1/tag-packs/download`只接受来源、语言、确认版本/SHA256及confirmed，不接受下载URL。资源限固定提交官方路径，拒重定向、坏SHA、超限和版本降级，失败保留旧包。
 

@@ -14,7 +14,6 @@ import {pathToFileURL} from 'node:url';
 import {validatePrivateState} from '@hentai-park/source-host';
 import {AppDatabase} from './database.js';
 import {importBackup, preparePrivateBackup} from './backup.js';
-import {TavernConnections} from './tavern-connections.js';
 
 async function containsData(path: string): Promise<boolean> {
     try {
@@ -63,7 +62,7 @@ export async function prepareWebVolume(root: string, file: string, downloads: st
     await initialize?.();
     const database = new AppDatabase(file);
     try {
-        await migrateDatabase(database.db,root,key);
+        await migrateDatabase(database.db,key);
         await migrateHostFiles(root,key);
         if(finish){
             // 旧版队列曾经写入明文，普通 UPDATE 无法回收已删除记录占用的页面。
@@ -79,9 +78,7 @@ export async function prepareWebVolume(root: string, file: string, downloads: st
             db.exec('CREATE TABLE IF NOT EXISTS web_backup_imports(digest TEXT PRIMARY KEY)');
             if (!db.prepare('SELECT 1 FROM web_backup_imports WHERE digest=?').get(digest)) {
                 await preparePrivateBackup(db, source, validatePrivateState);
-                const secrets = source.tavernConnectionSecrets === undefined ? undefined :
-                    await new TavernConnections(db).prepareEncryptedSecrets(source.tavernConnectionSecrets);
-                importBackup(db, source, secrets);
+                importBackup(db, source);
                 db.prepare('INSERT INTO web_backup_imports VALUES(?)').run(digest);
                 if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='park_progress_events'").get()) {
                     db.exec("INSERT INTO park_progress_events(payload) VALUES('null'); DELETE FROM park_progress_events WHERE revision<=(SELECT max(revision)-256 FROM park_progress_events)");

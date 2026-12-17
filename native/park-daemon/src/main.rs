@@ -242,10 +242,6 @@ async fn serve() -> Result<(), &'static str> {
         .route("/api/v1/progress/position", post(position))
         .route("/api/v1/history", post(history))
         .route("/api/v1/library/works", get(library::works))
-        .route(
-            "/api/v1/tavern/assets/{id}/revisions",
-            get(library::revisions),
-        )
         .route("/api/v1/downloads", get(library::downloads))
         .route("/api/v1/offline/{task}", get(library::offline::describe))
         .route("/api/v1/offline/{task}/files/{id}", get(library::file))

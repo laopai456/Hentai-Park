@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { workCollectionResourceKey, subscriptionResourceKey, downloadTaskId } from '@hentai-park/domain-model';
 
-export const MIGRATION_VERSION = 16;
+export const MIGRATION_VERSION = 17;
 // 原站移除的章节仍保留进度和文件，在线目录只列出当前可见条目。
 export const listedChapter = "COALESCE(json_extract(node_metadata_json, '$.absentFromDirectory'), 0) = 0";
 export const schemaSql = `
@@ -110,8 +110,6 @@ export class AppDatabase {
         ALTER TABLE works ADD COLUMN content_updated_at TEXT;
         ALTER TABLE chapters ADD COLUMN text_offset INTEGER;
         CREATE TABLE novel_notes(id TEXT PRIMARY KEY,source TEXT NOT NULL,work_id TEXT NOT NULL,chapter_id TEXT NOT NULL,offset INTEGER NOT NULL,end_offset INTEGER NOT NULL,quote TEXT NOT NULL,note TEXT NOT NULL,bookmark INTEGER NOT NULL,updated_at TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1,FOREIGN KEY(source,work_id,chapter_id) REFERENCES chapters(source,work_id,chapter_id) ON DELETE CASCADE);
-        CREATE TABLE tavern_assets(asset_id TEXT PRIMARY KEY,source TEXT NOT NULL,work_id TEXT NOT NULL,kind TEXT NOT NULL,format TEXT NOT NULL,data_json TEXT NOT NULL,updated_at TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1,UNIQUE(source,work_id));
-        CREATE TABLE tavern_conversations(conversation_id TEXT PRIMARY KEY,asset_id TEXT NOT NULL REFERENCES tavern_assets(asset_id),messages_json TEXT NOT NULL,updated_at TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1);
         CREATE TABLE tag_translation_packs(source TEXT NOT NULL,locale TEXT NOT NULL,version TEXT NOT NULL,payload_json TEXT NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(source,locale));
         CREATE TABLE subscription_scan_state(subscription_id TEXT PRIMARY KEY REFERENCES subscriptions(subscription_id) ON DELETE CASCADE,state_json TEXT NOT NULL);
         CREATE TABLE subscription_event_targets(event_id TEXT NOT NULL REFERENCES subscription_events(event_id) ON DELETE CASCADE,subscription_id TEXT NOT NULL REFERENCES subscriptions(subscription_id) ON DELETE CASCADE,PRIMARY KEY(event_id,subscription_id));
@@ -127,18 +125,14 @@ export class AppDatabase {
         CREATE TABLE reverse_search_history(id TEXT PRIMARY KEY,source TEXT NOT NULL,created_at TEXT NOT NULL,results_json TEXT NOT NULL);
       `);this.db.prepare('INSERT OR REPLACE INTO schema_migrations(version,applied_at) VALUES(?,?)').run(11,new Date().toISOString());}
       if(version<12){this.db.exec('ALTER TABLE reverse_search_history ADD COLUMN image_base64 TEXT;ALTER TABLE reverse_search_history ADD COLUMN mime_type TEXT;');this.db.prepare('INSERT OR REPLACE INTO schema_migrations(version,applied_at) VALUES(?,?)').run(12,new Date().toISOString());}
-      if(version<13){this.db.exec("ALTER TABLE tavern_conversations ADD COLUMN settings_json TEXT NOT NULL DEFAULT '{}'");this.db.prepare('INSERT OR REPLACE INTO schema_migrations(version,applied_at) VALUES(?,?)').run(13,new Date().toISOString());}
-      if(version<14){this.db.exec(`
-        CREATE TABLE tavern_connections(connection_id TEXT PRIMARY KEY,endpoint TEXT NOT NULL,model TEXT NOT NULL,temperature REAL NOT NULL DEFAULT 0.8,max_tokens INTEGER NOT NULL DEFAULT 1024,context_tokens INTEGER NOT NULL DEFAULT 32768,secret_cipher TEXT NOT NULL DEFAULT '',key_endpoint TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1);
-        CREATE TABLE worldbook_term_packs(locale TEXT PRIMARY KEY,pack_version TEXT NOT NULL,payload_json TEXT NOT NULL,updated_at TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1);
-      `);this.db.prepare('INSERT OR REPLACE INTO schema_migrations(version,applied_at) VALUES(?,?)').run(14,new Date().toISOString());}
+      if(version<13){this.db.prepare('INSERT OR REPLACE INTO schema_migrations(version,applied_at) VALUES(?,?)').run(13,new Date().toISOString());}
+      if(version<14){this.db.prepare('INSERT OR REPLACE INTO schema_migrations(version,applied_at) VALUES(?,?)').run(14,new Date().toISOString());}
       if(version<15){
         const hasColumn=(table:string,column:string)=>this.db.prepare(`PRAGMA table_info(${table})`).all().some(col=>(col as {name?:string}).name===column);
         if(!hasColumn('download_files','sha256'))this.db.exec('ALTER TABLE download_files ADD COLUMN sha256 TEXT');
         if(!hasColumn('subscriptions','label'))this.db.exec('ALTER TABLE subscriptions ADD COLUMN label TEXT');
         if(!hasColumn('subscriptions','lease_until'))this.db.exec('ALTER TABLE subscriptions ADD COLUMN lease_until TEXT');
         if(!hasColumn('subscription_events','post_snapshot_json'))this.db.exec('ALTER TABLE subscription_events ADD COLUMN post_snapshot_json TEXT');
-        if(!hasColumn('tavern_connections','system_prompt'))this.db.exec("ALTER TABLE tavern_connections ADD COLUMN system_prompt TEXT NOT NULL DEFAULT ''");
         this.db.exec(`
           CREATE INDEX IF NOT EXISTS idx_download_files_task ON download_files(task_id, id);
           CREATE INDEX IF NOT EXISTS idx_history_updated ON history(updated_at DESC);
@@ -152,18 +146,18 @@ export class AppDatabase {
         `);
         this.db.prepare('INSERT OR REPLACE INTO schema_migrations(version,applied_at) VALUES(?,?)').run(15,new Date().toISOString());
       }
-      if(version<16){
-        this.db.exec(`CREATE TABLE tavern_edits(revision TEXT PRIMARY KEY,asset_id TEXT NOT NULL REFERENCES tavern_assets(asset_id) ON DELETE CASCADE,updated_at TEXT NOT NULL,content_json TEXT NOT NULL);
-          CREATE INDEX idx_tavern_edits ON tavern_edits(asset_id,updated_at DESC);
-          CREATE TRIGGER remember_tavern_edit BEFORE UPDATE OF data_json ON tavern_assets
-          WHEN json_remove(OLD.data_json,'$.originalPng')<>json_remove(NEW.data_json,'$.originalPng') BEGIN
-            INSERT INTO tavern_edits VALUES(lower(hex(randomblob(16))),OLD.asset_id,OLD.updated_at,json_remove(OLD.data_json,'$.originalPng'));
-          END;
-          CREATE TRIGGER prune_tavern_edits AFTER INSERT ON tavern_edits BEGIN
-            DELETE FROM tavern_edits WHERE asset_id=NEW.asset_id AND revision NOT IN
-              (SELECT revision FROM tavern_edits WHERE asset_id=NEW.asset_id ORDER BY updated_at DESC,rowid DESC LIMIT 8);
-          END;`);
-        this.db.prepare('INSERT OR REPLACE INTO schema_migrations(version,applied_at) VALUES(?,?)').run(16,new Date().toISOString());
+      if(version<16){this.db.prepare('INSERT OR REPLACE INTO schema_migrations(version,applied_at) VALUES(?,?)').run(16,new Date().toISOString());}
+      if(version<17){
+        // 酒馆模块已随 Web 端移除：先清触发器与索引，再按子表→父表顺序删表。
+        this.db.exec(`DROP TRIGGER IF EXISTS remember_tavern_edit;
+          DROP TRIGGER IF EXISTS prune_tavern_edits;
+          DROP INDEX IF EXISTS idx_tavern_edits;
+          DROP TABLE IF EXISTS tavern_edits;
+          DROP TABLE IF EXISTS tavern_conversations;
+          DROP TABLE IF EXISTS tavern_connections;
+          DROP TABLE IF EXISTS tavern_assets;
+          DROP TABLE IF EXISTS worldbook_term_packs;`);
+        this.db.prepare('INSERT OR REPLACE INTO schema_migrations(version,applied_at) VALUES(?,?)').run(17,new Date().toISOString());
       }
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS game_download_files(id TEXT PRIMARY KEY,filename TEXT NOT NULL,bytes INTEGER NOT NULL);

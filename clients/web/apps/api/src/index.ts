@@ -316,7 +316,7 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
       registerSourceLoginRoutes(app, logins, { sessionId: request => sessions.id(request),
         restorePrivate: source => catalog?.restorePrivate(source) ?? Promise.resolve() });
     }
-    if(catalog){chats=new LiveChats(catalog);registerLiveChatRoutes(app,chats,{sessionId:request=>sessions.id(request),valid:request=>sessions.valid(request)});registerContentRoutes(app,catalog,{sessionId:request=>sessions.id(request),signal,media,isBlocked});special=registerSpecialRoutes(app,catalog,db.db,{daemon,sessionId:request=>sessions.id(request),signal,dataDirectory,allowLoopbackAi:sessions.mode==='local'||process.env.WEB_ALLOW_LOCAL_AI==='true'});}
+    if(catalog){chats=new LiveChats(catalog);registerLiveChatRoutes(app,chats,{sessionId:request=>sessions.id(request),valid:request=>sessions.valid(request)});registerContentRoutes(app,catalog,{sessionId:request=>sessions.id(request),signal,media,isBlocked});special=registerSpecialRoutes(app,catalog,db.db,{daemon,sessionId:request=>sessions.id(request),signal,dataDirectory});}
     const pendingWrites = new Map<string,Promise<unknown>>();
     const sourceWrite = async (request:FastifyRequest,reply:FastifyReply,operation:string,body:Row,source:string,action:()=>Promise<Row>) => {
       const key=requestKey(request,body);const pendingKey=JSON.stringify([operation,key]);const fingerprint=createHash('sha256').update(canonicalJson({source,body})).digest('hex');
@@ -797,12 +797,12 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
             db.db.prepare('INSERT INTO app_settings(key,value_json,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at').run(key, JSON.stringify(value), now);
         } const version = current + 1; db.db.prepare("INSERT INTO app_settings(key,value_json,updated_at) VALUES('__version',?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at").run(JSON.stringify(version), now); appendEvent(db, 'account.updated', 'account', 'app', { keys: Object.keys(suppliedSettings), version }); return { settings: readMergedSettings(), version, updatedAt: now, requestId: request.id }; }); });
         const buildBackupPayload = async (include?: string[], protectedFile=false) => {
-          if(!protectedFile&&include?.some(name=>['accounts','cookies','tavernConnectionSecrets'].includes(name)))
+          if(!protectedFile&&include?.some(name=>['accounts','cookies'].includes(name)))
             throw bad('Encrypted backup required');
           let snapshots:Record<string,Row>|undefined;
           if(options.sourceOperations&&(include?.includes('accounts')||include?.includes('cookies'))){snapshots={};for(const row of db.db.prepare('SELECT source,account_json FROM source_accounts').all())snapshots[String(row.source)]=JSON.parse(volumeKey(db.db).open('account_json:'+row.source,String(row.account_json)));for(const record of options.sourceOperations.host.registry.list()){const state=await options.sourceOperations.host.exportPrivateState(record.source,{includeAccounts:include.includes('accounts'),includeCookies:include.includes('cookies')});snapshots[record.source]={...state,...snapshots[record.source]};}}
           const settingsSnapshots=(!include||include.includes('sourceSettings'))?await snapshotSourceSettings():undefined;
-          const backup=exportBackup(db.db,include,snapshots,settingsSnapshots,include?.includes('tavernConnectionSecrets')?await special?.connections.exportSecrets():undefined);
+          const backup=exportBackup(db.db,include,snapshots,settingsSnapshots);
           if(Buffer.byteLength(JSON.stringify(backup))>128*1024*1024-4096)throw Object.assign(bad('Backup exceeds 128MiB; export fewer partitions'),{statusCode:413});
           return backup;
         };
@@ -820,7 +820,6 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
           if(bytes.length>128*1024*1024-4096)throw new HttpError(413,'BAD_REQUEST','Backup too large','validation');
           return reply.type('application/octet-stream').header('cache-control','private, no-store').send(bytes);
         });
-        const connectionSecrets=async(backup:unknown)=>{const rows=bodyObject(backup).tavernConnectionSecrets;if(rows===undefined)return undefined;if(!special){if(Array.isArray(rows)&&rows.length===0)return [];throw bad('Model credential storage is unavailable');}return special.connections.prepareEncryptedSecrets(rows);};
         const unpackIncomingBackup=async(request:FastifyRequest)=>{
           if(Buffer.isBuffer(request.body)){return {body:{requestKey:request.headers['idempotency-key']},normalized:normalizeIncomingBackup(request.body,db.db)};}
           const body=bodyObject(request.body);
@@ -836,8 +835,8 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
           if(Buffer.byteLength(JSON.stringify(body))>128*1024*1024)throw bad('Backup too large');
           return {body,normalized:normalizeIncomingBackup(body.backup,db.db)};
         };
-        router.post('/backup/import/preview',{bodyLimit:Math.ceil(128*1024*1024/3)*4+4096},async(request)=>{if(!Buffer.isBuffer(request.body)){const body=bodyObject(request.body);if(Object.keys(body).some(key=>!['backup','parkbakBase64','password'].includes(key)))throw bad('Unexpected preview field');}const {normalized}=await unpackIncomingBackup(request);await preparePrivateBackup(db.db,normalized,validatePrivateState);const encrypted=await connectionSecrets(normalized);return {...previewBackupImport(db.db,normalized,encrypted),requestId:request.id};});
-        router.post('/backup/import',{bodyLimit:Math.ceil(128*1024*1024/3)*4+4096},async(request,reply)=>{const {body,normalized}=await unpackIncomingBackup(request);await preparePrivateBackup(db.db,normalized,validatePrivateState);const encrypted=await connectionSecrets(normalized);return idempotent(db,request,reply,'backup.import',body,normalized,()=>{const result=importBackup(db.db,normalized,encrypted);appendEvent(db,'account.updated','account','app',{restored:true});return {...result,requestId:request.id};});});
+        router.post('/backup/import/preview',{bodyLimit:Math.ceil(128*1024*1024/3)*4+4096},async(request)=>{if(!Buffer.isBuffer(request.body)){const body=bodyObject(request.body);if(Object.keys(body).some(key=>!['backup','parkbakBase64','password'].includes(key)))throw bad('Unexpected preview field');}const {normalized}=await unpackIncomingBackup(request);await preparePrivateBackup(db.db,normalized,validatePrivateState);return {...previewBackupImport(db.db,normalized),requestId:request.id};});
+        router.post('/backup/import',{bodyLimit:Math.ceil(128*1024*1024/3)*4+4096},async(request,reply)=>{const {body,normalized}=await unpackIncomingBackup(request);await preparePrivateBackup(db.db,normalized,validatePrivateState);return idempotent(db,request,reply,'backup.import',body,normalized,()=>{const result=importBackup(db.db,normalized);appendEvent(db,'account.updated','account','app',{restored:true});return {...result,requestId:request.id};});});
         router.get('/diagnostics', async (request) => { const sourceCount = Number((db.db.prepare('SELECT COUNT(*) AS count FROM source_registry').get() as Row).count); const taskCount = Number((db.db.prepare("SELECT COUNT(*) AS count FROM download_tasks WHERE status NOT IN ('completed','cancelled')").get() as Row).count); return { api: { status: 'ok' }, database: { status: 'ok', userVersion: Number((db.db.prepare('PRAGMA user_version').get() as Row).user_version) }, worker: options.workerStatus?.() ?? 'unknown', sources: { count: sourceCount }, downloads: { pending: taskCount }, runtime:options.runtimeDiagnostics?.(), sensitiveFieldsRedacted: true, requestId: request.id }; });
         router.get('/diagnostics/logs', async (request) => { const q = queryObject(request); const limit = q.limit === undefined ? 200 : integer(q.limit, 'limit', 1, 500); return { items: await logger.list(limit), sensitiveFieldsRedacted: true, requestId: request.id }; });
         router.delete('/diagnostics/logs', async (request) => { await logger.clear(); return { cleared: true, requestId: request.id }; });

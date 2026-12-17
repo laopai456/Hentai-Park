@@ -283,13 +283,6 @@ export function LibraryPage({
         >
           {t(historyMode ? '收藏' : '历史')}
         </a>
-        <a
-          className="chip"
-          href="/tavern"
-          onClick={(event) => navigateClick(event, navigate, '/tavern')}
-        >
-          {t('酒馆')}
-        </a>
         {historyMode ? (
           <button className="chip danger-action" disabled={selectionBusy || !state.data || !data?.history.some((row) => !historySource || row.source === historySource)}
             onClick={() => void clearHistoryScope()}>

@@ -21,7 +21,6 @@ export const routes: Route[] = [
   { path: '/downloads', label: '下载' },
   { path: '/subscriptions', label: '订阅' },
   { path: '/history', label: '历史' },
-  { path: '/tavern', label: '酒馆' },
   { path: '/sites', label: '内容站点' },
   { path: '/settings', label: '设置' },
   { path: '/sources', label: '站点管理' },

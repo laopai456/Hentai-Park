@@ -338,7 +338,6 @@ details[open] > summary { margin-bottom: 16px; }
 
 .reader-task-group { margin-top: 16px; border-top: 1px solid var(--browse-border); padding-top: 8px; }
 .novel-speech-stop { position: fixed; right: 20px; bottom: 80px; z-index: 45; }
-.tavern-message-field { display: block; min-width: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (min-width:840px) {
  .navigation-domain-picker > summary { cursor: pointer; }
@@ -351,12 +350,6 @@ details[open] > summary { margin-bottom: 16px; }
  .novel-reader > .reader-tools[open] > .reader-tools-body { top: 44px; }
  .novel-reader .reader-tools-body .reader-controls { display: grid; gap: 16px; }
  .novel-reader .reader-tools-body label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-}
-@media (max-width:839px) {
- .tavern-composer { margin: 8px; }
- .tavern-composer .action-row { flex-direction: column; }
- .tavern-conversation { border: 0; border-radius: 0; }
- .section-block:has(> .tavern-conversation) { padding: 0; background: transparent; border: 0; }
 }
 
 /* JAV Pilot shell alignment: shared density, type scale and quiet chrome. */
