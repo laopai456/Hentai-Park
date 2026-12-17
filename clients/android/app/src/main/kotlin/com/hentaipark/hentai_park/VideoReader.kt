@@ -55,6 +55,17 @@ internal object AndroidSources {
     private var activeProxy: String? = null
     private var activity: java.lang.ref.WeakReference<android.app.Activity>? = null
 
+    fun dnsSettings(context: Context) =
+        context.applicationContext.getSharedPreferences("site_network", Context.MODE_PRIVATE)
+
+    fun siteDnsFallback(context: Context) = dnsSettings(context).getBoolean("fallback", true)
+
+    @Synchronized
+    fun updateSiteDns(context: Context, enabled: Boolean) {
+        check(dnsSettings(context).edit().putBoolean("fallback", enabled).commit())
+        service?.setSiteDnsFallback(enabled)
+    }
+
     @Synchronized fun attach(activity: android.app.Activity) {
         this.activity = java.lang.ref.WeakReference(activity)
         browser?.attach(activity)
@@ -80,6 +91,7 @@ internal object AndroidSources {
             context.filesDir.path, context.cacheDir.path, script, proxy, certs, nextBrowser
         )
         try {
+            replacement.setSiteDnsFallback(siteDnsFallback(context))
             val index = context.assets.open("sources/index.json").bufferedReader().use { it.readText() }
             Request().use { request ->
                 replacement.loadBundledPlugins(index, object : BundledScripts {

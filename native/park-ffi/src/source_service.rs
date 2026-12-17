@@ -558,6 +558,9 @@ impl SourceService {
             Some(Arc::new(BrowserTransportBridge(Arc::from(browser)))),
         )
     }
+    pub fn set_site_dns_fallback(&self, enabled: bool) {
+        self.routes.transport.set_site_dns_fallback(enabled);
+    }
     pub fn video_lines(
         &self,
         source: String,

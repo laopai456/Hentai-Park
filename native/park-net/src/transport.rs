@@ -48,6 +48,7 @@ enum HostScope {
 }
 
 pub struct Transport {
+    site_dns_fallback: std::sync::atomic::AtomicBool,
     pub(crate) tls: Arc<ClientConfig>,
     pub(crate) proxy: Option<Url>,
     pool: Arc<Mutex<ConnectionPool>>,
@@ -75,6 +76,7 @@ struct PoolKey {
     host: String,
     port: u16,
     pinned: Option<IpAddr>,
+    fallback: bool,
 }
 
 struct H1Entry {
@@ -275,6 +277,11 @@ impl WireResponse {
 }
 
 impl Transport {
+    pub fn set_site_dns_fallback(&self, enabled: bool) {
+        self.site_dns_fallback
+            .store(enabled, std::sync::atomic::Ordering::Release);
+    }
+
     pub fn new(proxy: Option<Url>, roots: RootCertStore) -> Result<Self, Error> {
         let tls = Self::tls_builder()?.with_root_certificates(roots).with_no_client_auth();
         Self::configured(proxy, tls)
@@ -310,6 +317,7 @@ impl Transport {
         }
         tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
         Ok(Self {
+            site_dns_fallback: false.into(),
             proxy,
             tls: Arc::new(tls),
             pool: Arc::new(Mutex::new(ConnectionPool::default())),
@@ -502,12 +510,11 @@ impl Transport {
         {
             return Err(Error::Blocked);
         }
-        if request.connect_address.is_some_and(|ip| {
-            !ip.is_ipv4()
-                || !public_address(ip)
-                || matches!(ip,IpAddr::V4(v) if matches!(v.octets(),[198,18|19,_,_]))
-        }) || request.connect_address.is_some()
-            && (!public_https(&request.url) || authorize(&request.url, domains).is_err())
+        if request
+            .connect_address
+            .is_some_and(|ip| !ip.is_ipv4() || !public_address(ip))
+            || request.connect_address.is_some()
+                && (!public_https(&request.url) || authorize(&request.url, domains).is_err())
         {
             return Err(Error::Blocked);
         }
@@ -568,7 +575,15 @@ impl Transport {
             } else {
                 None
             };
-            let addresses = if session.purpose() == crate::Purpose::Media {
+            let fallback = matches!(
+                session.purpose(),
+                Purpose::Source | Purpose::Media | Purpose::ExternalImage
+            ) && self
+                .site_dns_fallback
+                .load(std::sync::atomic::Ordering::Acquire);
+            let addresses = if fallback {
+                AddressPolicy::SiteDnsFallback
+            } else if session.purpose() == crate::Purpose::Media {
                 AddressPolicy::PublicMedia
             } else {
                 AddressPolicy::AllPublic
@@ -624,6 +639,7 @@ impl Transport {
                 host: host_str,
                 port,
                 pinned,
+                fallback,
             };
 
             let build_req = |is_h2: bool| -> Result<http::Request<Full<Bytes>>, Error> {
@@ -883,6 +899,7 @@ mod tests {
             host: "example.com".to_owned(),
             port: 443,
             pinned: None,
+            fallback: false,
         };
         let key2 = PoolKey {
             partition: 2,
