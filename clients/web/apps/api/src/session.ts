@@ -23,6 +23,7 @@ export interface SessionOptions {
   sessionMode?: 'local' | 'server';
   authToken?: string;
   allowedOrigin?: string;
+  anonymous?: boolean;
   securitySettings?: () => SecuritySettingsSnapshot;
   saveAppLockPinHash?: (hash: string | null) => void;
 }
@@ -138,12 +139,15 @@ export function installSessions(
   const configured = options.allowedOrigin ?? process.env.WEB_ALLOWED_ORIGIN;
   const external = mode === 'server' && configured ? serverOrigin(configured) : undefined;
   const secure = external?.protocol === 'https:' ? '; Secure' : '';
-  if (mode === 'server') validateCredential(credential);
+  // Opt-in credential-free server mode (WEB_ALLOW_ANONYMOUS, no AUTH_TOKEN): private-network
+  // Host/Origin checks and write CSRF stay on; only the login requirement is lifted.
+  const anonymous = mode === 'server' && options.anonymous === true && !credential;
+  if (mode === 'server' && !anonymous) validateCredential(credential);
 
   const canLock = (security?: SecuritySettingsSnapshot) =>
     Boolean(
       security?.appLockEnabled &&
-        (Boolean(security.appLockPinHash) || mode === 'server' || Boolean(credential)),
+        (Boolean(security.appLockPinHash) || (!anonymous && (mode === 'server' || Boolean(credential)))),
     );
 
   const create = (reply: FastifyReply, startLocked = false) => {
@@ -223,7 +227,7 @@ export function installSessions(
       current.locked = true;
     }
 
-    if (!current && mode === 'local') {
+    if (!current && (mode === 'local' || anonymous)) {
       current = create(reply, canLock(security));
     }
     if (current) attached.set(request, current);
@@ -296,7 +300,7 @@ export function installSessions(
   app.post('/api/v1/session/login', async (request, reply) => {
     const body = request.body as { token?: unknown } | undefined;
     const security = options.securitySettings?.();
-    if (mode === 'server' || canLock(security)) {
+    if ((mode === 'server' && !anonymous) || canLock(security)) {
       const supplied = typeof body?.token === 'string' ? body.token : '';
       // A PIN unlocks an existing session, never a new server login.
       if (!verifyCredential(supplied, mode === 'local' ? security : undefined)) throw failure(401, 'AUTH');

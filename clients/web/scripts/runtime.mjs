@@ -55,7 +55,10 @@ export async function createRuntime(config = {}) {
   }
   const origin = config.origin ?? process.env.WEB_ALLOWED_ORIGIN;
   const credential = config.authToken ?? process.env.AUTH_TOKEN;
-  if (mode === 'server') validateCredential(credential);
+  // Credential-free server mode: opt in with WEB_ALLOW_ANONYMOUS=true and leave AUTH_TOKEN unset.
+  const anonymous = mode === 'server' && process.env.WEB_ALLOW_ANONYMOUS === 'true' && !credential?.trim();
+  if (mode === 'server' && !anonymous) validateCredential(credential);
+  if (anonymous) console.log('Web session: anonymous server mode is on (WEB_ALLOW_ANONYMOUS); login is disabled.');
   const external = mode === 'server' && origin ? serverOrigin(origin) : undefined;
 
   const data = resolve(config.dataDir ?? process.env.DATA_DIR ?? join(root, 'data'));
@@ -80,8 +83,8 @@ export async function createRuntime(config = {}) {
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
   }
-  const secret = credential ?? (await readFile(keyFile, 'utf8')).trim();
-  if (secret.length < 16) throw new SessionConfigError('INVALID_AUTH_TOKEN');
+  const secret = anonymous ? '' : credential ?? (await readFile(keyFile, 'utf8')).trim();
+  if (!anonymous && secret.length < 16) throw new SessionConfigError('INVALID_AUTH_TOKEN');
 
   const diagnosticsLogger = new DiagnosticsLogger(join(data, 'logs/app.log'));
   const registry = new SourceRegistry(join(data, 'source-registry.json'), join(data, 'plugins'));
@@ -249,6 +252,7 @@ export async function createRuntime(config = {}) {
       downloadDir: downloads,
       sessionMode: mode,
       authToken: secret,
+      anonymous,
       allowedOrigin: external?.origin ?? origin,
       notifyControl: (id) => scheduler.notifyControl(id),
       requestSubscriptionCheck: (id, version) => scheduler.requestSubscriptionCheck(id, version),
@@ -336,6 +340,7 @@ export async function createRuntime(config = {}) {
       downloads,
       hostAddress,
       mode,
+      anonymous,
       external,
       async listen(port = config.port ?? Number(process.env.PORT ?? 8787)) {
         return app.listen({ host: hostAddress, port });

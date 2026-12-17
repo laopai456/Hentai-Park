@@ -23,6 +23,8 @@
 
 `GET /session` 返回 `{sessionId, mode, authenticated, locked, hasPin, hasInstanceCredential, csrfToken?, requestId}`，其中 `sessionId` 是不可用于认证的公开会话标识，实际会话凭据只在 HttpOnly Cookie 中。Server 登录提交 `{token}` 并使用实例的 `AUTH_TOKEN` 验证，成功后轮换会话和 CSRF；业务写请求携带 `Origin`、会话 Cookie 和 `x-csrf-token`。Local 模式限回环 Host，可自动建立会话；启用应用锁后可用已配置的独立 PIN 或实例凭据解锁。退出、会话过期或应用锁闲置超时会撤销该会话的媒体授权并关闭其事件流。Local 默认 HTTP 仅用于可信回环环境；Server 按[部署说明](../../clients/web/DEPLOYMENT.md)支持私网 HTTP 直连或显式指定一个浏览器来源。HTTP 直连检查 Host 和连接方地址（内部健康检查除外），按请求实际 Host 和端口匹配写请求 Origin，不信任转发头。
 
+Server 可显式开启免凭据模式：`WEB_ALLOW_ANONYMOUS=true` 且不设 `AUTH_TOKEN` 时，会话同样自动建立，`hasInstanceCredential` 为 `false`，`/session/login` 退化为创建匿名会话（无可校验凭据）；私网 Host/来源校验与写请求 CSRF 保持不变。此模式下应用锁必须先配置独立 PIN，否则无法启用。
+
 ## 2. 发现、搜索和作品
 
 | 方法 | 路径 | 说明 |

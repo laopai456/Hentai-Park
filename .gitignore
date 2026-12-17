@@ -141,3 +141,6 @@ docs/superpowers/
 /ios/Podfile.lock
 /ios/**/*.xcuserstate
 /ios/**/xcuserdata/
+
+# 本地备份与实测产物（勿入库）
+clients/test/

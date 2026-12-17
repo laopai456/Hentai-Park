@@ -4,7 +4,7 @@
 
 > 生成时间：2026-12-15
 > 目的：Windows 重装或换机后跳过踩坑，直接恢复 Web 本机实例。
-> 部署形态：`clients/web` 源码启动（本机模式 `WEB_SESSION_MODE=local`），数据与密钥全部保存在本机，不使用 Docker。
+> 部署形态：`clients/web` 源码启动（Server 模式 `WEB_SESSION_MODE=server` + 免凭据 `WEB_ALLOW_ANONYMOUS=true`，2026-12-17 起），数据与密钥全部保存在本机，不使用 Docker。
 
 ---
 
@@ -16,7 +16,7 @@
 
 | 备份项 | 位置 | 内容 |
 | --- | --- | --- |
-| 实例配置 | `clients/web/.env` | `AUTH_TOKEN`、出站代理等本机配置 |
+| 实例配置 | `clients/web/.env` | 会话模式、免凭据开关、出站代理等本机配置 |
 | 数据目录 | `clients/web/data/` | SQLite、站点登录状态、下载、插件、自动备份 |
 | 实例密钥 | `~/.hentai-park/web-keys/` | `park-data.key`（数据加密密钥）与 `auth-token.txt` |
 
@@ -55,7 +55,7 @@
    ```
 
 4. **放回备份**：`.env` 放回 `clients/web/`，`data/` 放回 `clients/web/`，`web-keys/` 放回 `~/.hentai-park/`。务必在首次启动之前放回，避免启动时生成新密钥填进目录。
-5. **启动**：双击 `clients/web/start-web.bat`，浏览器打开 `http://127.0.0.1:8787`，输入 `AUTH_TOKEN` 解锁。首次启动会安装内置插件，稍慢属正常。
+5. **启动**：双击 `clients/web/start-web.bat`，浏览器打开 `http://127.0.0.1:8787`，免凭据模式下打开即用、无需登录。首次启动会安装内置插件，稍慢属正常。
 
 ---
 
@@ -65,12 +65,13 @@
 
 | 键 | 值（占位） | 作用 |
 | --- | --- | --- |
-| `WEB_SESSION_MODE` | `local` | 本机模式：仅监听回环，默认无需登录 |
-| `AUTH_TOKEN` | `openssl rand -hex 32` 生成，勿入库 | 应用锁/实例凭据，重装后凭它解锁 |
+| `WEB_SESSION_MODE` | `server` | Server 模式：监听 `0.0.0.0`，私网/Tailscale 直连可达 |
+| `WEB_ALLOW_ANONYMOUS` | `true` | 免凭据登录（2026-12-17 起）：会话自动建立，打开即用；私网与 CSRF 校验保留 |
+| `HOST` | `0.0.0.0` | Server 模式必须监听非回环地址，配合防火墙规则限制来源 |
 | `WEB_HTTP_PROXY` | `http://127.0.0.1:<代理端口>` | 出站 HTTP(S) CONNECT 代理，TLS 主机与证书校验保持开启 |
 | `WEB_HTTP_PROXY_ALLOW_LOCAL` | `true` | 允许本地回环代理，不设则本地代理地址被拒绝 |
 
-其余键沿用 `.env.example` 默认值（`HOST=127.0.0.1`、`PORT=8787`、`DATA_DIR=./data`、`WEB_DATA_KEY_FILE` 留空）。
+其余键沿用 `.env.example` 默认值（`PORT=8787`、`DATA_DIR=./data`、`WEB_DATA_KEY_FILE` 指向 `~/.hentai-park/web-keys/park-data.key`）。`AUTH_TOKEN` 已从 `.env` 移除（免凭据模式要求不设）；如需回退有凭据模式，删掉 `WEB_ALLOW_ANONYMOUS` 并把 `auth-token.txt` 里的值填回 `AUTH_TOKEN`。
 
 ---
 
@@ -78,7 +79,7 @@
 
 - **源站 `SecureConnectionError`**：不是代理不通，也不是站点挂了，而是源站域名被 DNS 污染后按国内假 IP 直连。完整判据与 0dcloud 自定义代理域名清单见[代理排障记录](PROXY_TROUBLESHOOTING.md)；Web 端出站另需 `.env` 的 `WEB_HTTP_PROXY` 指向同一代理内核。
 - **本地代理被拒**：`WEB_HTTP_PROXY` 指向回环或私网地址时，必须同时设 `WEB_HTTP_PROXY_ALLOW_LOCAL=true`。
-- **启动报 `INVALID_AUTH_TOKEN`**：`AUTH_TOKEN` 缺失、过短或仍是示例值。用 `openssl rand -hex 32` 重新生成，并保持与 `~/.hentai-park/web-keys/auth-token.txt` 一致。
+- **启动报 `INVALID_AUTH_TOKEN`**：Server 模式下既没设 `WEB_ALLOW_ANONYMOUS=true` 又没设有效 `AUTH_TOKEN`（缺失、过短或仍是示例值）。要么恢复免凭据开关，要么用 `openssl rand -hex 32` 重新生成并保持与 `~/.hentai-park/web-keys/auth-token.txt` 一致。
 - **密钥与数据必须成对恢复**：只恢复 `data/` 不恢复 `web-keys/park-data.key`（或反之），旧站点会话与加密数据都无法读取。两处必须来自同一实例。
 - **勿删 `data/`**：本机模式没有独立数据卷，删目录等于清空书库、进度与站点登录（Docker 部署对应"勿 `docker compose down -v`"）。
 - **8787 端口冲突**：`start-web.bat` 会询问是否终止 `dev-web` 启动的旧服务，或改用随机可用端口；浏览器打不开时先看服务终端显示的实际地址。
@@ -93,7 +94,7 @@
 | --- | --- |
 | 组网 | Tailscale，Windows 服务名 `Tailscale`，开机自启 |
 | 本机隧道地址 | 用 `tailscale ip -4` 查询（当前 `100.106.19.5`，重装或重新登录后可能变化） |
-| 外网访问地址 | `http://<本机隧道地址>:8787`，凭据用 `.env` 的 `AUTH_TOKEN`（各地址独立登录一次） |
+| 外网访问地址 | `http://<本机隧道地址>:8787`，免凭据模式打开即用（各地址独立会话，无需登录） |
 | 防火墙 | 入站规则「HentaiPark Web 8787 (Tailscale only)」，仅放行 `100.64.0.0/10`，局域网与公网不受影响 |
 | 无人值守 | 已执行 `tailscale set --unattended`，注销桌面后隧道保持在线（验证方法：注销 Windows 后用手机访问） |
 
