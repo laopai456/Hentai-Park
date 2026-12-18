@@ -93,8 +93,14 @@ function callGlobalJson(fnHandle: QuickJSHandle, ...args: string[]): string | un
 }
 
 function installNativePrimitives() {
+  // QuickJS 的字符串桥遇到 NUL 会截断。二进制串和解码后的文本用 JSON 转义传递。
+  function readString(handle: QuickJSHandle): string {
+    const value: unknown = JSON.parse(context.getString(handle));
+    if (typeof value !== 'string') throw new TypeError('Expected a string');
+    return value;
+  }
   const btoaFn = context.newFunction('__hostBtoa', (inputHandle) => {
-    const str = context.getString(inputHandle);
+    const str = readString(inputHandle);
     for (let i = 0; i < str.length; i++) {
       if (str.charCodeAt(i) > 0xff) {
         throw new Error('InvalidCharacterError: The string to be encoded contains characters outside of the Latin1 range.');
@@ -110,7 +116,7 @@ function installNativePrimitives() {
     if (str.length % 4 === 1 || /[^+/0-9A-Za-z=]/.test(str)) {
       throw new Error('InvalidCharacterError: The string to be decoded is not correctly encoded.');
     }
-    return context.newString(Buffer.from(str, 'base64').toString('latin1'));
+    return context.newString(JSON.stringify(Buffer.from(str, 'base64').toString('latin1')));
   });
   context.setProp(context.global, '__hostAtob', atobFn);
   atobFn.dispose();
@@ -125,7 +131,7 @@ function installNativePrimitives() {
       ignoreBOM: Boolean(flags & 2),
     });
     const bytes = base64 ? Buffer.from(base64, 'base64') : Buffer.alloc(0);
-    return context.newString(decoder.decode(bytes));
+    return context.newString(JSON.stringify(decoder.decode(bytes)));
   });
   context.setProp(context.global, '__hostTextDecode', decodeFn);
   decodeFn.dispose();
@@ -139,7 +145,7 @@ function installNativePrimitives() {
   verifyLabelFn.dispose();
 
   const encodeFn = context.newFunction('__hostTextEncode', (strHandle) => {
-    const str = context.getString(strHandle);
+    const str = readString(strHandle);
     return context.newString(Buffer.from(hostEncoder.encode(str)).toString('base64'));
   });
   context.setProp(context.global, '__hostTextEncode', encodeFn);
@@ -205,8 +211,8 @@ async function load() {
 
   installNativePrimitives();
   run(
-    `globalThis.btoa = s => __hostBtoa(String(s));
-    globalThis.atob = s => __hostAtob(String(s));
+    `globalThis.btoa = s => __hostBtoa(JSON.stringify(String(s)));
+    globalThis.atob = s => JSON.parse(__hostAtob(String(s)));
     function __bytesToB64(input) {
       if (!input) return '';
       const u8 = ArrayBuffer.isView(input)
@@ -220,11 +226,11 @@ async function load() {
       for (let i = 0; i < u8.length; i += step) {
         bin += String.fromCharCode.apply(null, u8.subarray(i, i + step));
       }
-      return __hostBtoa(bin);
+      return btoa(bin);
     }
     function __b64ToBytes(b64) {
       if (!b64) return new Uint8Array(0);
-      const bin = __hostAtob(b64);
+      const bin = atob(b64);
       const out = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
       return out;
@@ -238,13 +244,13 @@ async function load() {
       decode(input) {
         if (input === undefined) return '';
         const flags = (this.fatal ? 1 : 0) | (this.ignoreBOM ? 2 : 0);
-        return __hostTextDecode(this.encoding, __bytesToB64(input), flags);
+        return JSON.parse(__hostTextDecode(this.encoding, __bytesToB64(input), flags));
       }
     };
     globalThis.TextEncoder = class TextEncoder {
       get encoding() { return 'utf-8'; }
       encode(input = '') {
-        return __b64ToBytes(__hostTextEncode(String(input)));
+        return __b64ToBytes(__hostTextEncode(JSON.stringify(String(input))));
       }
     };
     if (!globalThis.crypto) {
