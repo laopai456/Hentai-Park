@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { StatusMessage } from '@hentai-park/design-system';
 import { chapterIdentityKey } from '@hentai-park/domain-model';
-import { ApiError, api, directImageUrl, mediaUrl, type MediaTokenRequest, type ReaderPayload } from '../api.js';
+import { ApiError, api, directImageUrl, mediaUrl, request, type MediaTokenRequest, type ReaderPayload } from '../api.js';
 import { navigateClick } from '../app/app-context.js';
 import { MediaChoices, ReaderNavigation } from '../content-controls.js';
 import { CoverImage } from '../cover-image.js';
@@ -500,6 +500,7 @@ export function ReaderContent({
   onPageChange,
   onRetry,
   chapterFooter,
+  navigate,
 }: {
   reader: ReaderPayload;
   mediaKind: string;
@@ -514,11 +515,24 @@ export function ReaderContent({
   onPageChange: (page: number) => void;
   onRetry: () => void;
   chapterFooter?: ReactNode;
+  navigate?: (to: string) => void;
 }) {
   const prefs = usePreferences();
   const pages = reader.pages ?? [];
   const [rate, setRate] = useState(1);
   const mediaRef = useRef<HTMLMediaElement | null>(null);
+  const chapterNavigation = useAsync(
+    async (signal) =>
+      navigate && ['video', 'voice'].includes(mediaKind)
+        ? await request<{ previous?: { chapterId: string }; next?: { chapterId: string } }>(
+            '/api/v1/works/' + [reader.source, reader.workId].map(encodeURIComponent).join('/') + '/navigation/' + encodeURIComponent(reader.chapterId),
+            { signal },
+          )
+        : undefined,
+    [reader.source, reader.workId, reader.chapterId, mediaKind, navigate],
+    undefined,
+    { cacheKey: 'chapter-navigation:' + JSON.stringify([reader.source, reader.workId, reader.chapterId]) },
+  );
 
   useEffect(() => {
     setRate(Number(prefs.settings.playbackRate));
@@ -646,29 +660,6 @@ export function ReaderContent({
   const mediaFailure = useRef(setMediaError);
   mediaFailure.current = setMediaError;
 
-  /* MediaSession lock-screen controls & metadata */
-  useEffect(() => {
-    if (!playback || !('mediaSession' in navigator)) return;
-    try {
-      const coverUrl = audioWork.data?.coverAuthorization ? directImageUrl(audioWork.data.coverAuthorization) : undefined;
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: reader.title || reader.workTitle || 'HentaiPark',
-        artist: reader.workTitle || reader.source || '',
-        artwork: coverUrl ? [{ src: coverUrl }] : [],
-      });
-      navigator.mediaSession.setActionHandler('play', () => void mediaRef.current?.play().catch(() => {}));
-      navigator.mediaSession.setActionHandler('pause', () => mediaRef.current?.pause());
-      navigator.mediaSession.setActionHandler('seekbackward', () => {
-        if (mediaRef.current) mediaRef.current.currentTime = Math.max(0, mediaRef.current.currentTime - 10);
-      });
-      navigator.mediaSession.setActionHandler('seekforward', () => {
-        if (mediaRef.current) mediaRef.current.currentTime = mediaRef.current.currentTime + 10;
-      });
-    } catch {
-      /* Optional MediaSession */
-    }
-  }, [playback, reader.title, reader.workTitle, reader.source, audioWork.data?.coverAuthorization]);
-
   /* Direct format-hinted attachment: eliminates blocking HEAD probe when `format` is already known! */
   useEffect(() => {
     if (!playback || !token) return;
@@ -736,6 +727,23 @@ export function ReaderContent({
               <CoverImage authorization={audioWork.data.coverAuthorization} alt={audioWork.data.title} />
             ) : undefined
           }
+          artworkUrl={audioWork.data?.coverAuthorization ? directImageUrl(audioWork.data.coverAuthorization) : undefined}
+          actions={
+            navigate && chapterNavigation.data?.next ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = chapterNavigation.data!.next!;
+                  navigate(
+                    (window.location.pathname.startsWith('/watch/') ? '/watch/' : '/read/') +
+                      [reader.source, reader.workId, next.chapterId].map(encodeURIComponent).join('/'),
+                  );
+                }}
+              >
+                {t('下一集')}
+              </button>
+            ) : undefined
+          }
           settings={
             <>
               <div className="reader-controls">
@@ -758,21 +766,6 @@ export function ReaderContent({
                     ))}
                   </select>
                 </label>
-                {!audio &&
-                token &&
-                !mediaError &&
-                document.pictureInPictureEnabled &&
-                typeof HTMLVideoElement.prototype.requestPictureInPicture === 'function' ? (
-                  <button
-                    className="chip"
-                    onClick={() => {
-                      const video = mediaRef.current as HTMLVideoElement | null;
-                      if (video) displayControl(t('画中画'), () => video.requestPictureInPicture());
-                    }}
-                  >
-                    {t('画中画')}
-                  </button>
-                ) : null}
               </div>
               {playbackOptions}
             </>
@@ -1246,6 +1239,7 @@ export function ReaderPage({
               reader={reader}
               mediaKind={reader.mediaKind}
               formatHint={selectedMedia?.format ?? reader.format}
+              navigate={navigate}
               playbackOptions={
                 reader.mediaAuthorization &&
                 ['video', 'voice'].includes(reader.mediaKind) &&

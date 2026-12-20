@@ -310,8 +310,8 @@ html[data-theme='dark'] .collection-tag { background: #193a66; color: #b9d4fa; }
 .reader-kind-voice, .reader-kind-video, .reader-kind-article { min-height: 0; }
 .reader-canvas .media-stage { width: 100%; max-width: 1100px; min-width: 0; padding: 0; color: var(--browse-text); background: transparent; }
 .media-stage video { width: 100%; max-height: 76dvh; object-fit: contain; background: #000; }
-/* 竖屏视频按视口高度约束：媒体面默认按容器宽度铺满，竖屏内容会被撑出数倍视口高度。 */
-.reader-canvas .media-stage .media-surface[data-portrait='true'] { width: auto; max-width: 100%; height: 76dvh; }
+/* 竖屏视频按视口高度约束：媒体面默认按容器宽度铺满，竖屏内容会被撑出数倍视口高度。最大化（伪全屏）与真全屏态不受此约束。 */
+.reader-canvas .media-stage .media-surface[data-portrait='true']:not([data-full='true']):not(:fullscreen) { width: auto; max-width: 100%; height: 76dvh; }
 .media-stage audio { width: 100%; max-width: 720px; }
 .media-stage h1, .reader-heading { font-size: 1.25rem; line-height: 1.5; color: #f3f6fb; overflow-wrap: anywhere; }
 .media-stage .reader-controls { margin-top: 16px; }
@@ -488,7 +488,7 @@ html[data-theme='dark'] .collection-tag { background: #193a66; color: #b9d4fa; }
 .article-video .reader-controls { color: var(--browse-text); }
 .article-video-play:focus-visible { outline: 3px solid var(--browse-accent); outline-offset: -3px; }
 .article-video .media-stage > h1, .article-video .media-stage > p { display: none; }
-.article-video .media-surface { aspect-ratio:16 / 9; max-width:none; }
+.article-video .media-surface:not([data-full='true']) { aspect-ratio:16 / 9; max-width:none; }
 .article-video .media-surface > .media-picture { height:100%; display:grid; place-items:center; }
 .article-video .media-surface > .media-picture > .status { width:100%; height:100%; display:flex; flex-direction:column; justify-content:center; margin:0; border:0; border-radius:0; background:transparent; }
 .article-video-poster .image-placeholder { background:#111; color:#b9c2d1; }
@@ -600,7 +600,7 @@ html .nav-link.active,html .tab.active { background:var(--navigation-selected);c
  .app-shell .topbar .mobile-menu { width:44px; height:44px; min-height:44px; margin:0; align-self:center; }
  .app-shell .topbar .breadcrumbs { margin:0; min-height:44px; align-content:center; line-height:1.5; }
  .app-shell .topbar .top-actions { grid-column:1/-1; justify-content:flex-end; }
- .app-shell.is-consuming .topbar { display:none; }
+ .app-shell.is-consuming:not(:has(.media-stage)) .topbar { display:none; }
  .mobile-reading-shell > nav.reader-controls { display:flex; flex-wrap:nowrap; gap:6px; }
  .mobile-reading-shell > nav.reader-controls > :is(a,button) { flex:1; min-width:0; padding-inline:8px; font-size:13px; }
 }
