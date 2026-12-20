@@ -15,7 +15,7 @@ export function MediaSurface({children,settings,actions,audio=false,title,artwor
  const root=useRef<HTMLDivElement>(null),menuButton=useRef<HTMLButtonElement>(null);
  const [media,setMedia]=useState<HTMLMediaElement|null>(null),[playing,setPlaying]=useState(false),[position,setPosition]=useState(0),[duration,setDuration]=useState(0),[volume,setVolume]=useState(1),[open,setOpen]=useState(false),[error,setError]=useState(''),[ratio,setRatio]=useState<number>(),[boost,setBoost]=useState(false);
  const [awake,setAwake]=useState(true),[focused,setFocused]=useState(false),[native,setNative]=useState(false),[target,setTarget]=useState<number|null>(null);
- const [full,setFull]=useState(carryFull),[realFull,setRealFull]=useState(false),[flash,setFlash]=useState<''|'back'|'forward'>(''),[buffered,setBuffered]=useState(0);
+ const [full,setFull]=useState(carryFull),[realFull,setRealFull]=useState(false),[flash,setFlash]=useState<''|'back'|'forward'>(''),[buffered,setBuffered]=useState(0),[portraitViewport,setPortraitViewport]=useState(()=>typeof matchMedia==='function'&&matchMedia('(orientation:portrait)').matches);
  const idle=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),held=useRef(false),targetRef=useRef<number|null>(null);
  const hold=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),previousRate=useRef<number|undefined>(undefined),pointer=useRef<{x:number;y:number}|undefined>(undefined);
  const lastTap=useRef<{time:number;side:''|'back'|'forward'}>({time:0,side:''}),singleTap=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),flashTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),onVideo=useRef(false),visibleAtDown=useRef(true);
@@ -34,6 +34,7 @@ export function MediaSurface({children,settings,actions,audio=false,title,artwor
  },[media,native]);
  useEffect(()=>{const cancel=()=>cancelHold();window.addEventListener('blur',cancel);document.addEventListener('visibilitychange',cancel);return()=>{window.removeEventListener('blur',cancel);document.removeEventListener('visibilitychange',cancel);};},[media]);
  useEffect(()=>{const sync=()=>setRealFull(Boolean(document.fullscreenElement&&document.fullscreenElement===root.current));document.addEventListener('fullscreenchange',sync);return()=>document.removeEventListener('fullscreenchange',sync);},[]);
+ useEffect(()=>{const query=matchMedia('(orientation: portrait)');const change=()=>setPortraitViewport(query.matches);query.addEventListener('change',change);return()=>query.removeEventListener('change',change);},[]);
  useEffect(()=>{if(!full)return;document.body.style.overflow='hidden';reveal();return()=>{document.body.style.overflow='';};},[full]);
  useEffect(()=>{const element=media;if(!element)return;return attachMediaSession(element,{title,subtitle,artwork:artworkUrl});},[media,title,subtitle,artworkUrl]);
  const toggle=()=>{if(!media)return;setError('');if(media.paused)void media.play().catch((reason:unknown)=>{
@@ -45,7 +46,7 @@ export function MediaSurface({children,settings,actions,audio=false,title,artwor
  });else media.pause();};
  const seek=(value:number)=>{if(!media||!Number.isFinite(value)||!duration)return;const next=Math.max(0,Math.min(duration,value));targetRef.current=next;setTarget(next);setPosition(next);media.currentTime=next;};
  const showFlash=(side:'back'|'forward')=>{setFlash(side);clearTimeout(flashTimer.current);flashTimer.current=setTimeout(()=>setFlash(''),500);};
- const maximize=()=>{cancelHold();if(document.fullscreenElement){void document.exitFullscreen().catch(()=>{});return;}if(full){carryFull=false;setFull(false);return;}if(document.fullscreenEnabled){carryFull=false;void root.current!.requestFullscreen().catch(()=>setError(t('全屏不可用')));return;}carryFull=true;setFull(true);};
+ const maximize=()=>{cancelHold();if(document.fullscreenElement){void document.exitFullscreen().then(()=>{try{const orientation=screen.orientation as (ScreenOrientation&{unlock?:()=>void})|undefined;if(typeof orientation?.unlock==='function')orientation.unlock();}catch{/* unsupported */}}).catch(()=>{});return;}if(full){carryFull=false;setFull(false);return;}if(document.fullscreenEnabled){carryFull=false;void root.current!.requestFullscreen().then(()=>{const orientation=screen.orientation as (ScreenOrientation&{lock?:(orientation:string)=>Promise<void>})|undefined;if((ratio??0)>1&&typeof orientation?.lock==='function')void orientation.lock('landscape').catch(()=>{/* iOS unsupported */});}).catch(()=>setError(t('全屏不可用')));return;}carryFull=true;setFull(true);};
  const tapAt=(event:React.PointerEvent)=>{const rect=(event.currentTarget as HTMLElement).getBoundingClientRect();const side:''|'back'|'forward'=event.clientX<rect.left+rect.width*.2?'back':event.clientX>rect.left+rect.width*.8?'forward':'';const now=Date.now();
   if(lastTap.current.side===side&&now-lastTap.current.time<300){lastTap.current={time:0,side:''};clearTimeout(singleTap.current);if(side){showFlash(side);seek((media?.currentTime??position)+(side==='back'?-seekStep:seekStep));}else if(coarse)toggle();else maximize();return;}
   lastTap.current={time:now,side};clearTimeout(singleTap.current);
@@ -54,7 +55,9 @@ export function MediaSurface({children,settings,actions,audio=false,title,artwor
    reveal();},300);};
  const close=()=>{setOpen(false);menuButton.current?.focus();};
  const displayed=realFull||full,playedPct=duration>0?Math.min(100,(target??position)/duration*100):0,bufferedPct=duration>0?Math.min(100,Math.max(playedPct,buffered/duration*100)):0;
- return <div ref={root} className={'media-surface'+(audio?' media-surface-audio':'')} data-native={native} data-full={full} data-controls-visible={audio||awake||!playing||open||focused} data-portrait={ratio!==undefined&&ratio<1} onPointerMove={reveal} onFocusCapture={event=>{setFocused(event.target.matches(':focus-visible'));reveal();}} onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node))setFocused(false);}} style={ratio?{'--media-ratio':ratio} as React.CSSProperties:undefined} tabIndex={0} aria-label={t(audio?'音声播放器':'视频播放器')} onKeyDown={event=>{
+ /* Rotate the whole player when a landscape video is maximized on a portrait-held phone; a real device rotation takes over automatically. */
+ const rotated=full&&!realFull&&portraitViewport&&(ratio!==undefined?ratio:0)>1;
+ return <div ref={root} className={'media-surface'+(audio?' media-surface-audio':'')} data-native={native} data-full={full} data-rotated={rotated} data-controls-visible={audio||awake||!playing||open||focused} data-portrait={ratio!==undefined&&ratio<1} onPointerMove={reveal} onFocusCapture={event=>{setFocused(event.target.matches(':focus-visible'));reveal();}} onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node))setFocused(false);}} style={ratio?{'--media-ratio':ratio} as React.CSSProperties:undefined} tabIndex={0} aria-label={t(audio?'音声播放器':'视频播放器')} onKeyDown={event=>{
   reveal();
   if(event.key==='Escape'&&open){event.preventDefault();close();return;}
   if(event.key==='Escape'&&full){event.preventDefault();carryFull=false;setFull(false);return;}

@@ -7,6 +7,8 @@
 .media-surface:fullscreen .media-picture video { max-height: 100dvh; }
 .media-surface[data-full='true'] { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; max-width: none; aspect-ratio: auto; border-radius: 0; z-index: 80; }
 .media-surface[data-full='true'] .media-picture video { max-height: 100%; }
+/* 竖持手机最大化横屏视频：整体旋转 90° 铺满，设备真横过来后由 orientation 监听自动退出本态。 */
+.media-surface[data-full='true'][data-rotated='true'] { width: 100dvh; height: 100vw; top: 50%; left: 50%; right: auto; bottom: auto; transform: translate(-50%, -50%) rotate(90deg); }
 .media-control-layer { position: absolute; inset: auto 0 0; padding: 32px 16px max(12px,env(safe-area-inset-bottom)); background: linear-gradient(transparent,rgb(0 0 0 / 85%)); transition: opacity 160ms ease-out; }
 .media-surface[data-controls-visible='false'] .media-control-layer { opacity: 0; pointer-events: none; }
 .media-surface:has(:focus-visible) .media-control-layer { opacity: 1; pointer-events: auto; }
