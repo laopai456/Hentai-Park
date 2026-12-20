@@ -223,13 +223,16 @@ pub(crate) async fn connect(
     let port = url.port_or_known_default().ok_or(Error::Blocked)?;
     let https = url.scheme() == "https";
 
-    // User-configured model endpoints keep their proxy DNS policy. Plugins only
-    // hand the proxy an address that passed the same filtering as direct traffic.
+    // Reject loopback, private IP literals, and internal hostnames before connecting or tunneling.
     if !proxy_host_allowed(host, &policy) {
         return Err(Error::Blocked);
     }
     if let Some(proxy) = proxy {
-        if matches!(policy, AddressPolicy::Model) {
+        let domain = matches!(url.host(), Some(url::Host::Domain(_)));
+        if matches!(policy, AddressPolicy::Model) || (pinned.is_none() && domain) {
+            // Send the validated hostname over CONNECT so domain-based proxy rules work
+            // and local DNS pollution or TUN Fake-IP answers do not break proxy tunnels.
+            // HTTPS still verifies the original hostname's SNI and certificate inside the tunnel.
             let target = match pinned {
                 Some(ip) => SocketAddr::new(ip, port).to_string(),
                 None if host.contains(':') => format!("[{host}]:{port}"),
