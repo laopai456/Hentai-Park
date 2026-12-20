@@ -203,7 +203,7 @@ input, textarea { caret-color: var(--control-accent); }
 }
 
 @media (max-width: 839px) {
-  .is-consuming .topbar { display: none; }
+  .is-consuming:not(:has(.media-stage)) .topbar { display: none; }
   .is-consuming .reader-top { align-items: center; min-height: 40px; margin-bottom: 8px; }
   .is-consuming .reader-top > span { font-size: 12px; }
   .is-consuming .reader-canvas { padding: 12px; border-radius: 14px; }
