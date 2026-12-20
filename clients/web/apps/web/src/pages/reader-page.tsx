@@ -12,6 +12,7 @@ import { SelectedTextTranslation, TranslateText } from '../language-tools.js';
 import { LiveChat } from '../live-chat.js';
 import { loadHls, playerModuleError } from '../load-hls.js';
 import { useMediaGrant } from '../media-grant.js';
+import { prefetchNextEpisode } from '../media-prefetch.js';
 import { MediaSurface } from '../media-surface.js';
 import { useMediaLifecycle, useSharedState, type ProgressState } from '../native.js';
 import { NovelReader } from '../novel-reader.js';
@@ -533,6 +534,26 @@ export function ReaderContent({
     undefined,
     { cacheKey: 'chapter-navigation:' + JSON.stringify([reader.source, reader.workId, reader.chapterId]) },
   );
+
+  /* 下一集预取：播放过起点且缓冲健康（>15 秒余量）时，提前取下一集的授权、HLS 播放列表与首片；失败静默，切集时走正常加载。 */
+  useEffect(() => {
+    const nextChapterId = chapterNavigation.data?.next?.chapterId;
+    if (!navigate || !nextChapterId) return;
+    const timer = setInterval(() => {
+      const media = mediaRef.current;
+      if (!media) return;
+      const bufferedEnd = media.buffered.length ? media.buffered.end(media.buffered.length - 1) : 0;
+      const healthy =
+        !media.paused &&
+        Number.isFinite(media.duration) &&
+        media.currentTime > Math.max(10, media.duration * 0.15) &&
+        bufferedEnd - media.currentTime > 15;
+      if (!healthy) return;
+      prefetchNextEpisode(reader.source, reader.workId, nextChapterId, true);
+      clearInterval(timer);
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [reader.source, reader.workId, chapterNavigation.data?.next?.chapterId, navigate]);
 
   useEffect(() => {
     setRate(Number(prefs.settings.playbackRate));
