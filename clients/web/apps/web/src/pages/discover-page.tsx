@@ -576,14 +576,25 @@ export function DiscoverPage({
         <>
           {!sitesOnly ? (
             <div className="section-header all-sites-entry">
-              <h2>
-                <a
-                  href={destination(undefined, true)}
-                  onClick={(event) => navigateClick(event, navigate, destination(undefined, true))}
-                >
-                  {t('全部站点')}
-                </a>
-              </h2>
+              <div className="all-sites-heading">
+                <label className="video-bar-toggle">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={prefs.settings.videoBarPersistent !== false}
+                    onChange={(event) => void prefs.save({ videoBarPersistent: event.target.checked })}
+                  />
+                  {t('播放按钮常驻')}
+                </label>
+                <h2>
+                  <a
+                    href={destination(undefined, true)}
+                    onClick={(event) => navigateClick(event, navigate, destination(undefined, true))}
+                  >
+                    {t('全部站点')}
+                  </a>
+                </h2>
+              </div>
               <a
                 href={destination(undefined, true)}
                 onClick={(event) => navigateClick(event, navigate, destination(undefined, true))}

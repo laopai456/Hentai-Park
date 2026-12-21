@@ -33,7 +33,7 @@ export const preferenceDefinitions = {
   novelTheme: {default:'paper',choices:['paper','white','green','dark','system']}, novelDim: {default:0,min:0,max:.7},
   novelMode:{default:'scroll',choices:['scroll','paged']},novelAnimate:{default:true},novelAutoScroll:{default:30,min:10,max:100},novelShowStatus:{default:true},novelTapToPage:{default:true},novelOrientation:{default:'auto',choices:['auto','portrait','landscape']},
   novelKeepScreenOn: {default:true}, novelSpeechRate: {default:1,min:.5,max:2},
-  voiceBackgroundPlayback: {default:false}, playbackRate: {default:1,min:.5,max:2},
+  voiceBackgroundPlayback: {default:false}, playbackRate: {default:1,min:.5,max:2}, videoBarPersistent: {default:true},
   cacheLimitMb:{default:1024,min:0,max:1048576},pdfPagesPerFile:{default:300,min:0,max:5000},
   imageConcurrency: {default:6,min:2,max:12},
   siteConcurrency: {default:3,min:1,max:8}, taskConcurrency: {default:1,min:1,max:8}, pageConcurrency: {default:3,min:1,max:8},

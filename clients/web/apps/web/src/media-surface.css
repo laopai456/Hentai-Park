@@ -12,6 +12,10 @@
 .media-control-layer { position: absolute; inset: auto 0 0; padding: 32px 16px max(12px,env(safe-area-inset-bottom)); background: linear-gradient(transparent,rgb(0 0 0 / 85%)); transition: opacity 160ms ease-out; }
 .media-surface[data-controls-visible='false'] .media-control-layer { opacity: 0; pointer-events: none; }
 .media-surface:has(:focus-visible) .media-control-layer { opacity: 1; pointer-events: auto; }
+/* 按钮常驻模式（videoBarPersistent）：按钮排与渐变底不随闲置或单击隐藏，只收起进度行。 */
+.media-surface[data-bar-persistent='true'] .media-control-layer { opacity: 1; pointer-events: auto; }
+.media-surface[data-bar-persistent='true'] .media-progress { transition: opacity 160ms ease-out; }
+.media-surface[data-bar-persistent='true'][data-controls-visible='false'] .media-progress { opacity: 0; pointer-events: none; }
 .media-play { display: inline-grid; place-items: center; }
 .media-settings header p { font-size: 12px; color: var(--browse-muted); margin: 6px 0 0; overflow-wrap: anywhere; }
 .media-native-return { position: absolute; top: 8px; right: 8px; z-index: 2; }
@@ -75,7 +79,7 @@
  .media-surface:not(.media-surface-audio) .media-actions { gap: 8px; }
  .media-actions button:not(:disabled):active { transform: scale(.92); }
 }
-@media (prefers-reduced-motion:reduce) { .media-control-layer { transition: none; } .media-seek-flash { animation: none; opacity: .95; } }
+@media (prefers-reduced-motion:reduce) { .media-control-layer { transition: none; } .media-surface[data-bar-persistent='true'] .media-progress { transition: none; } .media-seek-flash { animation: none; opacity: .95; } }
 
 .media-surface-audio[data-native="true"] .media-picture { height: auto; overflow: visible; }
 .media-surface-audio[data-native="true"] audio { width: 100%; }

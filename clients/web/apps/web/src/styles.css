@@ -351,6 +351,8 @@ html[data-theme='dark'] .collection-tag { background: #193a66; color: #b9d4fa; }
 .continue-card > a { font-weight: 600; overflow-wrap: anywhere; }
 .continue-card p { margin-block: 12px 8px; }
 .all-sites-entry { margin-top: 32px; }
+.all-sites-heading { display: flex; align-items: center; gap: 12px; }
+.video-bar-toggle { font-size: 13px; font-weight: 600; color: var(--browse-muted); white-space: nowrap; }
 .detail-summary, .detail-secondary { margin-block: 16px; }
 .chapter-downloads > .section-header { flex-direction: row; align-items: start; flex-wrap: wrap; }
 .chapter-downloads > .section-header h2::after { display: none; }

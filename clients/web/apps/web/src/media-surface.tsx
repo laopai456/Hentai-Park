@@ -1,6 +1,7 @@
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {t} from './i18n.js';
 import {attachMediaSession} from './media-session.js';
+import {PreferenceSettingsContext} from './preferences.js';
 import './media-surface.css';
 
 const time=(value:number)=>Number.isFinite(value)?Math.floor(value/60)+':'+String(Math.floor(value%60)).padStart(2,'0'):'0:00';
@@ -13,6 +14,8 @@ const rewindPath=<path d="M5 8a8 8 0 1 1-1 7M5 3v5h5"/>,forwardPath=<path d="M19
 /** Owns only presentation and input. The caller retains loading, authorization and progress. */
 export function MediaSurface({children,settings,actions,audio=false,title,artwork,artworkUrl,subtitle}:{children:ReactNode;settings?:ReactNode;actions?:ReactNode;audio?:boolean;title?:string;artwork?:ReactNode;artworkUrl?:string;subtitle?:string}) {
  const root=useRef<HTMLDivElement>(null),menuButton=useRef<HTMLButtonElement>(null);
+ /* 按钮常驻（videoBarPersistent）只作用于视频：音声表面本就恒显控件。 */
+ const persistent=!audio&&useContext(PreferenceSettingsContext).videoBarPersistent===true;
  const [media,setMedia]=useState<HTMLMediaElement|null>(null),[playing,setPlaying]=useState(false),[position,setPosition]=useState(0),[duration,setDuration]=useState(0),[volume,setVolume]=useState(1),[open,setOpen]=useState(false),[error,setError]=useState(''),[ratio,setRatio]=useState<number>(),[boost,setBoost]=useState(false);
  const [awake,setAwake]=useState(true),[focused,setFocused]=useState(false),[native,setNative]=useState(false),[target,setTarget]=useState<number|null>(null);
  const [full,setFull]=useState(carryFull),[realFull,setRealFull]=useState(false),[flash,setFlash]=useState<''|'back'|'forward'>(''),[buffered,setBuffered]=useState(0),[portraitViewport,setPortraitViewport]=useState(()=>typeof matchMedia==='function'&&matchMedia('(orientation:portrait)').matches);
@@ -57,7 +60,7 @@ export function MediaSurface({children,settings,actions,audio=false,title,artwor
  const displayed=realFull||full,playedPct=duration>0?Math.min(100,(target??position)/duration*100):0,bufferedPct=duration>0?Math.min(100,Math.max(playedPct,buffered/duration*100)):0;
  /* Rotate the whole player when a landscape video is maximized on a portrait-held phone; a real device rotation takes over automatically. */
  const rotated=full&&!realFull&&portraitViewport&&(ratio!==undefined?ratio:0)>1;
- return <div ref={root} className={'media-surface'+(audio?' media-surface-audio':'')} data-native={native} data-full={full} data-rotated={rotated} data-controls-visible={audio||awake||!playing||open||focused} data-portrait={ratio!==undefined&&ratio<1} onPointerMove={reveal} onFocusCapture={event=>{setFocused(event.target.matches(':focus-visible'));reveal();}} onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node))setFocused(false);}} style={ratio?{'--media-ratio':ratio} as React.CSSProperties:undefined} tabIndex={0} aria-label={t(audio?'音声播放器':'视频播放器')} onKeyDown={event=>{
+ return <div ref={root} className={'media-surface'+(audio?' media-surface-audio':'')} data-native={native} data-full={full} data-rotated={rotated} data-controls-visible={audio||awake||!playing||open||focused} data-bar-persistent={persistent||undefined} data-portrait={ratio!==undefined&&ratio<1} onPointerMove={reveal} onFocusCapture={event=>{setFocused(event.target.matches(':focus-visible'));reveal();}} onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node))setFocused(false);}} style={ratio?{'--media-ratio':ratio} as React.CSSProperties:undefined} tabIndex={0} aria-label={t(audio?'音声播放器':'视频播放器')} onKeyDown={event=>{
   reveal();
   if(event.key==='Escape'&&open){event.preventDefault();close();return;}
   if(event.key==='Escape'&&full){event.preventDefault();carryFull=false;setFull(false);return;}
