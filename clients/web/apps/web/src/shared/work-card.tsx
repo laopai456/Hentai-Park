@@ -140,9 +140,7 @@ export function WorkCard({
               <span className="browse-badge browse-badge-live">LIVE</span>
             ) : prefs.badgeDownloaded !== false && work.downloaded === true ? (
               <span className="browse-badge">{t('已下载')}</span>
-            ) : (
-              <span />
-            )}
+            ) : null}
           </div>
           <div className="browse-cover-bottom-scrim">
             <span>{t(work.capabilities.metadataOnly ? '资料' : mediaLabels[work.mediaKind] ?? work.mediaKind)}</span>
