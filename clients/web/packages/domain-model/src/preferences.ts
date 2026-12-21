@@ -58,6 +58,8 @@ export function keywordHistoryBuckets(saved: unknown, legacy: unknown): Record<s
   return buckets;
 }
 const integers=new Set(['seedColor','readerTapLayout','cacheLimitMb','pdfPagesPerFile','preloadPages','shortVideoPreloadCount','shortVideoRetainedCount','imageConcurrency','siteConcurrency','taskConcurrency','pageConcurrency','subscriptionIntervalMs']);
+// 酒馆分区已从 Web 领域移除；已存偏好与备份可能仍带该值，校验放行、渲染侧不再出现。
+const legacyDomainOrder: readonly string[] = ['tavern'];
 export function validatePreferences(values:Record<string,unknown>):void {
   for(const [key,value] of Object.entries(values)) {
     const definition=preferenceDefinitions[key as PreferenceKey];if(!definition)continue;
@@ -69,7 +71,7 @@ export function validatePreferences(values:Record<string,unknown>):void {
       }
       continue;
     }
-    if(Array.isArray(definition.default)){if(!Array.isArray(value)||value.length>1000||value.some(v=>typeof v!=='string'||!v.trim()||v.length>1024)||new Set(value).size!==value.length)throw new Error('Invalid preference: '+key);const allowed=key==='translateTargets'?Object.values(languages).map(item=>item.translationId):['domainOrder','homeCategories','homeExpandedDomains'].includes(key)?domainOrder:undefined;if(allowed&&(value as string[]).some(v=>!allowed.includes(v as never)))throw new Error('Invalid preference: '+key);continue;}
+    if(Array.isArray(definition.default)){if(!Array.isArray(value)||value.length>1000||value.some(v=>typeof v!=='string'||!v.trim()||v.length>1024)||new Set(value).size!==value.length)throw new Error('Invalid preference: '+key);const allowed=key==='translateTargets'?Object.values(languages).map(item=>item.translationId):['domainOrder','homeCategories','homeExpandedDomains'].includes(key)?[...domainOrder,...legacyDomainOrder]:undefined;if(allowed&&(value as string[]).some(v=>!allowed.includes(v as never)))throw new Error('Invalid preference: '+key);continue;}
     if(key==='blockedTagAliases'||key==='blockPresets'||key==='blockedAuthorWorks'){
       const fail=()=>{throw new Error('Invalid preference: '+key);};const list=(v:unknown)=>{if(!Array.isArray(v)||v.length>1000||v.some(x=>typeof x!=='string'||!x.trim()||x.length>256))fail();};
       const map=(v:unknown)=>{if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).length>1000)fail();return v as Record<string,unknown>;};

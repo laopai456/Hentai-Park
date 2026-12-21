@@ -7,7 +7,7 @@
     "reverseSearchCategories": ["general", "gallery", "anime", "jav"]
   },
   "domains": {
-    "order": ["feed", "gallery", "illustration", "doujin", "anime", "jav", "adult", "shortvideo", "aiDrama", "recording", "live", "asmr", "novel", "tavern", "onlineGame", "game", "other"],
+    "order": ["feed", "gallery", "illustration", "doujin", "anime", "jav", "adult", "shortvideo", "aiDrama", "recording", "live", "asmr", "novel", "onlineGame", "game", "other"],
     "dimension": {
       "twoD": ["doujin", "anime", "illustration", "game"],
       "threeD": ["gallery", "aiDrama", "jav", "adult", "shortvideo", "recording", "live", "novel"]
