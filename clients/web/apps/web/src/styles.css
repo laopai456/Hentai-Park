@@ -845,3 +845,6 @@ a.unreachable[aria-disabled='true'] { cursor: not-allowed; }
 .discover-advanced .action-row { margin-bottom: 14px; }
 .discover-advanced .segmented-tabs { margin-bottom: 14px; }
 .discover-advanced .discovery-search { margin-bottom: 0; }
+
+/* 页头只挂操作按钮时按钮行贴常规排版；无按钮时不再保留原大标题留下的底部间距。 */
+.page-header:not(:has(.page-header-actions)) { margin-bottom: 0; }

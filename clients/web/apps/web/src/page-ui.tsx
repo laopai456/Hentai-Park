@@ -37,7 +37,10 @@ export function useAsync<T>(load: (signal: AbortSignal) => Promise<T>, deps: Rea
   return state;
 }
 
-export function PageHeader({ title, description, children }: { title: string; description?: string; children?: ReactNode }) { return <section className="page-header"><div><h1>{title}</h1>{description ? <p>{description}</p> : null}</div>{children ? <div className="page-header-actions">{children}</div> : null}</section>; }
+export function PageHeader({ title, children }: { title: string; description?: string; children?: ReactNode }) {
+  // 页面标题由顶部导航栏承担：正文只渲染 sr-only 标题，description 不再显示；children（页头操作）照旧。
+  return <section className="page-header"><h1 className="sr-only">{title}</h1>{children ? <div className="page-header-actions">{children}</div> : null}</section>;
+}
 /** 有明确读取上下文时就地重试，避免同时刷新页面上不相关的数据。 */
 export function StateView({ loading, error, empty, emptyDetail, emptyAction, children, read }: {
   loading?: boolean; error?: unknown; empty?: boolean; emptyDetail?: string; emptyAction?: ReactNode; children: ReactNode;

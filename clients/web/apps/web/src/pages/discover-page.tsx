@@ -364,62 +364,14 @@ export function DiscoverPage({
     ) : <p role="status">{t('加载中')}</p>;
   }
   return (
-    <DiscoveryTranslation.Provider value={sitesOnly ? null : translation}>
-      <PageHeader
-        title={sitesOnly ? t('全部站点') : category ? t(categoryLabels[category] ?? category) : t('发现')}
-        description={category ? undefined : t('按内容领域发现，前往喜欢的站点继续浏览。')}
-      >
-        {!sitesOnly ? (
-          <button type="button" className="chip" disabled={refreshing || !prefs.ready || prefs.settings.dataSavingMode !== 'off'} onClick={() => void refreshHome()}>
-            {refreshing ? t('正在刷新…') : t('刷新推荐')}
-          </button>
-        ) : null}
-        {!sitesOnly && <>
-          <button className="chip" disabled={!translation.ready} onClick={() => void translation.start()}>{t('翻译当前页面')}</button>
-          {translation.enabled && <button className="chip" onClick={translation.original}>{t('显示原文')}</button>}
-        </>}
-        {rankSources.length ? (
-          <a
-            className="feature-entry"
-            href={'/rankings' + (category ? '?category=' + encodeURIComponent(category) : '')}
-            onClick={(event) => navigateClick(event, navigate, event.currentTarget.getAttribute('href')!)}
-          >
-            <FeatureIcon name="rankings" />
-            <span>{t('排行榜')}</span>
-          </a>
-        ) : null}
-        {reverseAvailable ? (
-          <a
-            className="feature-entry"
-            href="/search?mode=reverse#reverse-search"
-            onClick={(event) => navigateClick(event, navigate, '/search?mode=reverse#reverse-search')}
-          >
-            <FeatureIcon name="reverse" />
-            <span>{t('图片反搜')}</span>
-          </a>
-        ) : null}
-      </PageHeader>
+      <DiscoveryTranslation.Provider value={sitesOnly ? null : translation}>
+        {/* 各页统一：标题由导航栏承担，PageHeader 仅渲染 sr-only 标题。 */}
+        <PageHeader title={sitesOnly ? t('全部站点') : category ? t(categoryLabels[category] ?? category) : t('发现')} />
 
       <div className="filter-row" style={{ marginBottom: 14 }} role="toolbar" aria-label={t('内容范围与媒体筛选')}>
-        <div className="segmented-tabs" style={{ marginBottom: 0 }}>
-          {(
-            [
-              ['all', '全部'],
-              ['twoD', '二次元'],
-              ['threeD', '三次元'],
-            ] as const
-          ).map(([val, label]) => (
-            <button
-              key={val}
-              type="button"
-              className={`segmented-tab ${dimension === val ? 'active' : ''}`}
-              aria-pressed={dimension === val}
-              onClick={() => setScope('dimension', val)}
-            >
-              {t(label)}
-            </button>
-          ))}
-        </div>
+        {sitesOnly ? (
+          <div className="segmented-tabs" style={{ marginBottom: 0 }}>{dimensionTabButtons}</div>
+        ) : null}
         <div className="segmented-tabs" style={{ marginBottom: 0 }}>
           {(
             [
