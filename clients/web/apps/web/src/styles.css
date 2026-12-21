@@ -839,3 +839,9 @@ a.unreachable[aria-disabled='true'] { cursor: not-allowed; }
 
 /* 卡片底部浮层文字坐在旧版白药丸底上（.cover span 规则），白字不可读，恢复深色。 */
 .cover .browse-cover-bottom-scrim span, .detail-cover .browse-cover-bottom-scrim span { color: #17191d; }
+
+/* 发现页「高级功能」折叠区：页头按钮、内容领域筛选与搜索框收纳于此，默认收起。 */
+.discover-advanced { margin-block: 4px 16px; }
+.discover-advanced .action-row { margin-bottom: 14px; }
+.discover-advanced .segmented-tabs { margin-bottom: 14px; }
+.discover-advanced .discovery-search { margin-bottom: 0; }

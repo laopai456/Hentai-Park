@@ -312,6 +312,25 @@ export function DiscoverPage({
     </nav>
   );
 
+  // 内容领域筛选：发现页收纳进「高级功能」折叠区，全部站点页保留在筛选行。
+  const dimensionTabButtons = (
+    [
+      ['all', '全部'],
+      ['twoD', '二次元'],
+      ['threeD', '三次元'],
+    ] as const
+  ).map(([val, label]) => (
+    <button
+      key={val}
+      type="button"
+      className={`segmented-tab ${dimension === val ? 'active' : ''}`}
+      aria-pressed={dimension === val}
+      onClick={() => setScope('dimension', val)}
+    >
+      {t(label)}
+    </button>
+  ));
+
   useEffect(() => {
     document
       .querySelector<HTMLElement>('.domain-nav [aria-current="page"]')
@@ -426,28 +445,61 @@ export function DiscoverPage({
 
       {category ? domainNav : null}
 
-      {!sitesOnly && searchable.length ? (
-        <div className="discovery-search">
-          <SearchBox navigate={navigate} historyCategory={category} onSearch={search} />
-          <p className="muted">
-            {category
-              ? t(categoryLabels[category] ?? category)
-              : t(dimension === 'all' ? '全部' : dimension === 'twoD' ? '二次元' : '三次元')}{' '}
-            ·{' '}
-            {t(
-              media === 'all'
-                ? '全部媒体'
-                : media === 'image'
-                  ? '图片'
-                  : media === 'video'
-                    ? '视频'
-                    : media === 'voice'
-                      ? '音声'
-                      : '其他',
-            )}{' '}
-            · {searchable.length} {t('个站点')}
-          </p>
-        </div>
+      {!sitesOnly ? (
+        <details className="advanced-options discover-advanced">
+          <summary>{t('高级功能')}</summary>
+          <div className="action-row">
+            <button type="button" className="chip" disabled={refreshing || !prefs.ready || prefs.settings.dataSavingMode !== 'off'} onClick={() => void refreshHome()}>
+              {refreshing ? t('正在刷新…') : t('刷新推荐')}
+            </button>
+            <button className="chip" disabled={!translation.ready} onClick={() => void translation.start()}>{t('翻译当前页面')}</button>
+            {translation.enabled ? <button className="chip" onClick={translation.original}>{t('显示原文')}</button> : null}
+            {rankSources.length ? (
+              <a
+                className="feature-entry"
+                href={'/rankings' + (category ? '?category=' + encodeURIComponent(category) : '')}
+                onClick={(event) => navigateClick(event, navigate, event.currentTarget.getAttribute('href')!)}
+              >
+                <FeatureIcon name="rankings" />
+                <span>{t('排行榜')}</span>
+              </a>
+            ) : null}
+            {reverseAvailable ? (
+              <a
+                className="feature-entry"
+                href="/search?mode=reverse#reverse-search"
+                onClick={(event) => navigateClick(event, navigate, '/search?mode=reverse#reverse-search')}
+              >
+                <FeatureIcon name="reverse" />
+                <span>{t('图片反搜')}</span>
+              </a>
+            ) : null}
+          </div>
+          <div className="segmented-tabs" role="group" aria-label={t('内容领域')}>{dimensionTabButtons}</div>
+          {searchable.length ? (
+            <div className="discovery-search">
+              <SearchBox navigate={navigate} historyCategory={category} onSearch={search} />
+              <p className="muted">
+                {category
+                  ? t(categoryLabels[category] ?? category)
+                  : t(dimension === 'all' ? '全部' : dimension === 'twoD' ? '二次元' : '三次元')}{' '}
+                ·{' '}
+                {t(
+                  media === 'all'
+                    ? '全部媒体'
+                    : media === 'image'
+                      ? '图片'
+                      : media === 'video'
+                        ? '视频'
+                        : media === 'voice'
+                          ? '音声'
+                          : '其他',
+                )}{' '}
+                · {searchable.length} {t('个站点')}
+              </p>
+            </div>
+          ) : null}
+        </details>
       ) : null}
 
       {status(sources.loading && !knownSources.length, sources.error)}
