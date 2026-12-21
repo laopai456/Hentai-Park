@@ -23,6 +23,9 @@ import { RecordingControls } from '../recording-controls.js';
 import { MediaLightboxModal, type LightboxMediaItem } from '../shared/media-lightbox.js';
 import { ControlledWebPlayer } from '../web-player.js';
 
+/* 自动连播跨换集标记：ReaderContent 播完置位，下一章 ReaderPage 挂载时消费并自动续播（与 media-surface 的 carryFull 同套路）。 */
+let autoNextArmed = false;
+
 export function AuthorizedImage({
   authorization,
   alt,
@@ -555,6 +558,34 @@ export function ReaderContent({
     return () => clearInterval(timer);
   }, [reader.source, reader.workId, chapterNavigation.data?.next?.chapterId, navigate]);
 
+  /* 自动连播（videoAutoNext）：视频/音声自然播完且有下一集时直接换集；本集需真实播放过（排除恢复到结尾的秒跳链），最终进度由 useMediaLifecycle 卸载兜底保存。 */
+  const autoAdvanced = useRef(false);
+  useEffect(() => {
+    autoAdvanced.current = false;
+    const media = mediaRef.current;
+    const nextChapterId = chapterNavigation.data?.next?.chapterId;
+    if (!media || !navigate || !nextChapterId || prefs.settings.videoAutoNext !== true) return;
+    let played = false;
+    const markPlayed = () => {
+      played = true;
+    };
+    const advance = () => {
+      if (!played || autoAdvanced.current) return;
+      autoAdvanced.current = true;
+      autoNextArmed = true;
+      navigate(
+        (window.location.pathname.startsWith('/watch/') ? '/watch/' : '/read/') +
+          [reader.source, reader.workId, nextChapterId].map(encodeURIComponent).join('/'),
+      );
+    };
+    media.addEventListener('playing', markPlayed);
+    media.addEventListener('ended', advance);
+    return () => {
+      media.removeEventListener('playing', markPlayed);
+      media.removeEventListener('ended', advance);
+    };
+  }, [token, prefs.settings.videoAutoNext, chapterNavigation.data?.next?.chapterId, navigate, reader.source, reader.workId, reader.chapterId]);
+
   useEffect(() => {
     setRate(Number(prefs.settings.playbackRate));
     if (mediaRef.current) mediaRef.current.playbackRate = Number(prefs.settings.playbackRate);
@@ -787,6 +818,15 @@ export function ReaderContent({
                     ))}
                   </select>
                 </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={prefs.settings.videoAutoNext === true}
+                    onChange={(event) => void prefs.save({ videoAutoNext: event.target.checked })}
+                  />
+                  {t('自动播放下一集')}
+                </label>
               </div>
               {playbackOptions}
             </>
@@ -1004,6 +1044,11 @@ export function ReaderPage({
   useEffect(() => {
     resumePosition.current = undefined;
     setSelectedMedia(undefined);
+    // 自动连播落点：消费置位标记，让恢复逻辑在下一章 loadedmetadata 后直接续播（被拦截时走现成提示文案）。
+    if (autoNextArmed) {
+      autoNextArmed = false;
+      resumePaused.current = false;
+    }
   }, [source, workId, chapterId]);
 
   const authorEpoch = new URLSearchParams(window.location.search).get('authorEpoch');
