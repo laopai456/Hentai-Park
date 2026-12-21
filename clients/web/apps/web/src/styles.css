@@ -836,3 +836,6 @@ html:has(.session-gate), body:has(.session-gate) { min-height: 100%; overflow: h
 .unreachable { opacity: .45; }
 a.unreachable[aria-disabled='true'] { cursor: not-allowed; }
 .unreachable-chip { display: inline-block; margin-left: 8px; padding: 1px 8px; border: 1px solid var(--control-border); border-radius: 999px; color: var(--browse-muted); font-size: 12px; font-weight: 600; }
+
+/* 卡片底部浮层文字坐在旧版白药丸底上（.cover span 规则），白字不可读，恢复深色。 */
+.cover .browse-cover-bottom-scrim span, .detail-cover .browse-cover-bottom-scrim span { color: #17191d; }
