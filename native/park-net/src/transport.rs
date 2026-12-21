@@ -577,7 +577,7 @@ impl Transport {
             };
             let fallback = matches!(
                 session.purpose(),
-                Purpose::Source | Purpose::Media | Purpose::ExternalImage
+                crate::Purpose::Source | crate::Purpose::Media | crate::Purpose::ExternalImage
             ) && self
                 .site_dns_fallback
                 .load(std::sync::atomic::Ordering::Acquire);
