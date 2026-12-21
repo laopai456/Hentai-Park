@@ -2,9 +2,9 @@
 // 判定只看请求结果（ready / 错误码），不读任何站点内容；登录、限流等门槛态不算无法访问。
 import { useSyncExternalStore } from 'react';
 import { api, ApiError } from './api.js';
-import { isLoginCode, isUnreachableCode, judgeProbeOutcome, type SiteReachability } from './site-reachability-rule.js';
+import { isLoginCode, isUnreachableCode, judgeProbeOutcome, supportsDiscovery, type SiteReachability } from './site-reachability-rule.js';
 
-export { isUnreachableCode, judgeProbeOutcome };
+export { isUnreachableCode, judgeProbeOutcome, supportsDiscovery };
 export type { SiteReachability };
 
 const STORE_KEY = 'hp:reachability:v1';

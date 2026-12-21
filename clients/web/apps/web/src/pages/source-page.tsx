@@ -22,7 +22,7 @@ import { SourceManagement } from '../source-management.js';
 // 仅为当前目录请求失败的分页提供原地验证与恢复。
 import { ReadVerification } from '../source-login-controls.js';
 import { SourcePackageControls } from '../source-packages-controls.js';
-import { ensureFreshReachability, isSourceLoginBlocked, isSourceUnreachable, probeSource, useSiteReachabilityVersion } from '../site-reachability.js';
+import { ensureFreshReachability, isSourceLoginBlocked, isSourceUnreachable, probeSource, supportsDiscovery, useSiteReachabilityVersion } from '../site-reachability.js';
 import { WorkCard, WorkGrid } from '../shared/work-card.js';
 
 /** Parses pasted Cookie strings (`k=v; k2=v2`), `Cookie:` HTTP headers, Netscape cookies, or JSON into a clean Record. */
@@ -928,7 +928,7 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
           title={detectProgress ? `${detectProgress.done}/${detectProgress.total}` : undefined}
           onClick={() => {
             setBusy(true);
-            const sources = (state.data ?? []).map((item) => item.source);
+            const sources = (state.data ?? []).filter((item) => supportsDiscovery(item.manifest)).map((item) => item.source);
             setDetectProgress({ done: 0, total: sources.length });
             void ensureFreshReachability(sources, {
               force: true,

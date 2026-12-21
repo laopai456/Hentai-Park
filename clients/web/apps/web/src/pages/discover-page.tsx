@@ -7,7 +7,7 @@ import { clearBrowseSessions } from '../browse-session-cache.js';
 import { clearCoverImages } from '../cover-image.js';
 import { HomeSourcePicker, useHomePreferences } from '../home-preferences.js';
 import { siteResponseTimes } from '../site-speed.js';
-import { ensureFreshReachability, isSourceUnreachable, judgeProbeOutcome, recordReachability, useSiteReachabilityVersion } from '../site-reachability.js';
+import { ensureFreshReachability, isSourceUnreachable, judgeProbeOutcome, recordReachability, supportsDiscovery, useSiteReachabilityVersion } from '../site-reachability.js';
 import { HomeSource } from '../home-source.js';
 import { t } from '../i18n.js';
 import { PageHeader, errorMessage, useAsync, useServerVersion } from '../page-ui.js';
@@ -237,7 +237,10 @@ export function DiscoverPage({
   });
 
   // 进入发现页后补测可达性过期/缺失的源，结果驱动各入口的“无法访问”灰置。
-  const reachabilityKeys = enabled.map((item) => item.source).join('|');
+  const reachabilityKeys = enabled
+    .filter((item) => supportsDiscovery(item.manifest))
+    .map((item) => item.source)
+    .join('|');
   useEffect(() => { void ensureFreshReachability(reachabilityKeys ? reachabilityKeys.split('|') : []); }, [reachabilityKeys]);
   // 可达性记录变化时重算下方「无法访问的源不显示」的过滤。
   useSiteReachabilityVersion();

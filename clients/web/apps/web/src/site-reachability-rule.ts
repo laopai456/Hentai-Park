@@ -16,6 +16,13 @@ export function isUnreachableCode(code?: string): boolean {
   return code === undefined || !GATE_CODES.has(code);
 }
 
+/** 有 discovery 能力才参与探测：feeds 为空的源（反搜/资料等专用源）不探测也不灰置。 */
+export function supportsDiscovery(manifest?: Record<string, unknown>): boolean {
+  if (!manifest) return true;
+  const feeds = manifest.feeds;
+  return Array.isArray(feeds) && feeds.length > 0;
+}
+
 /** 纯函数：把探测结果映射为可达性状态。 */
 export function judgeProbeOutcome(outcome: { ok: boolean; code?: string }, at: number): SiteReachability {
   return outcome.ok

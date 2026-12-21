@@ -174,6 +174,12 @@ export async function createRuntime(config = {}) {
       diagnosticsLogger.record({ level: 'info', event: 'runtime.bootstrapSources', count: bootstrappedCount });
     }
 
+    // 对账清理卸载残留：uninstall 只移除 registry JSON，DB 行会残留并污染可达性探测。
+    const knownRegistrySources = new Set(host.registry.list().map((record) => record.source));
+    for (const row of db.db.prepare('SELECT source FROM source_registry').all()) {
+      if (!knownRegistrySources.has(row.source)) db.db.prepare('DELETE FROM source_registry WHERE source=?').run(row.source);
+    }
+
     const sourceOperations = new SourceOperations(host, browser, packages, join(root, 'assets/sources'));
     for (const record of host.registry.list()) {
       const saved = db.db.prepare('SELECT enabled FROM source_registry WHERE source=?').get(record.source);
