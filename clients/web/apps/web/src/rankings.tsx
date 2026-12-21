@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { EmptyState, StatusMessage } from '@hentai-park/design-system';
-import { ApiError, allPages, api } from './api.js';
+import { ApiError, allPages, api, type RankingItem } from './api.js';
 import { categoryLabels } from './browse-ui.js';
+import { useChapterCount } from './chapter-counts.js';
 import { CoverImage } from './cover-image.js';
 import { preferenceKey, rankingSearchChoices, rankingTarget, RankingSearchPicker, searchDestination } from './ranking-search.js';
 import { usePreferences } from './preferences.js';
@@ -352,70 +353,17 @@ export function RankingsPage({ search, navigate }: { search: string; navigate: (
                 : prefs.ready && activeBoard && !sources.loading && !sources.error
                   ? searchDestination(item.keyword ?? item.title, searchTarget, true)
                   : undefined;
-            const primaryHref = workHref ?? searchHref;
-            const rankBadgeColor =
-              item.rank === 1 ? '#d97706' : item.rank === 2 ? '#64748b' : item.rank === 3 ? '#b45309' : undefined;
-
             return (
-              <article
-                className="work-card browse-cover-card"
+              <RankingCard
                 key={JSON.stringify([item.source, item.kind, item.workId ?? item.url ?? item.keyword ?? item.title, index])}
-              >
-                <div className="browse-cover-frame cover" style={{ aspectRatio: item.kind === 'actress' ? '1 / 1' : '3 / 4' }}>
-                  {item.coverAuthorization ? (
-                    <CoverImage authorization={item.coverAuthorization} alt={item.title} className="cover-image" allowUnblur />
-                  ) : (
-                    <div className="image-placeholder" style={{ fontSize: 26, fontWeight: 800 }}>
-                      #{item.rank}
-                    </div>
-                  )}
-                  {primaryHref ? (
-                    <a
-                      href={primaryHref}
-                      className="browse-cover-link"
-                      onClick={(e) => jump(e, primaryHref, navigate)}
-                    >
-                      <div className="browse-cover-top-badges">
-                        <span
-                          className="browse-badge"
-                          style={rankBadgeColor ? { background: rankBadgeColor } : undefined}
-                        >
-                          #{item.rank}
-                        </span>
-                      </div>
-                      <div className="browse-cover-bottom-scrim">
-                        <span>{{ work: t('作品'), actress: t('人物'), seller: t('卖家') }[item.kind]}</span>
-                        {item.metricText ? <span>{item.metricText}</span> : null}
-                      </div>
-                    </a>
-                  ) : null}
-                </div>
-                <div className="browse-card-body work-meta">
-                  <h3 className="browse-card-title">
-                    {primaryHref ? (
-                      <a href={primaryHref} onClick={(e) => jump(e, primaryHref, navigate)}>
-                        {item.title}
-                      </a>
-                    ) : (
-                      item.title
-                    )}
-                  </h3>
-                  {item.subtitle ? <p className="browse-card-subtitle">{item.subtitle}</p> : null}
-                  {workHref && searchHref ? (
-                    <div className="action-row" style={{ marginTop: 6, marginBottom: 0 }}>
-                      <a className="chip" href={searchHref} onClick={(e) => jump(e, searchHref, navigate)}>
-                        {searchTarget ? t('搜索') : t('跨站搜索')}
-                      </a>
-                    </div>
-                  ) : original ? (
-                    <div className="action-row" style={{ marginTop: 6, marginBottom: 0 }}>
-                      <a className="chip" href={original} target="_blank" rel="noopener noreferrer">
-                        {t('打开原站')}
-                      </a>
-                    </div>
-                  ) : null}
-                </div>
-              </article>
+                item={item}
+                index={index}
+                navigate={navigate}
+                workHref={workHref}
+                searchHref={searchHref}
+                original={original}
+                hasSearchTarget={Boolean(searchTarget)}
+              />
             );
           })}
         </div>
@@ -440,5 +388,91 @@ export function RankingsPage({ search, navigate }: { search: string; navigate: (
         ) : null}
       </nav>
     </>
+  );
+}
+
+function RankingCard({
+  item,
+  index,
+  navigate,
+  workHref,
+  searchHref,
+  original,
+  hasSearchTarget,
+}: {
+  item: RankingItem;
+  index: number;
+  navigate: (to: string) => void;
+  workHref?: string;
+  searchHref?: string;
+  original?: string;
+  hasSearchTarget: boolean;
+}) {
+  const primaryHref = workHref ?? searchHref;
+  const rankBadgeColor =
+    item.rank === 1 ? '#d97706' : item.rank === 2 ? '#64748b' : item.rank === 3 ? '#b45309' : undefined;
+  const cachedCount = typeof item.chapterCount === 'number' && item.chapterCount > 0 ? item.chapterCount : undefined;
+  const chapterCount =
+    useChapterCount({
+      source: item.source,
+      workId: item.kind === 'work' ? item.workId ?? '' : '',
+      chapterCount: item.chapterCount,
+      chapterCountStale: item.chapterCountStale,
+    }) ?? cachedCount;
+  return (
+    <article className="work-card browse-cover-card">
+      <div className="browse-cover-frame cover" style={{ aspectRatio: item.kind === 'actress' ? '1 / 1' : '3 / 4' }}>
+        {item.coverAuthorization ? (
+          <CoverImage authorization={item.coverAuthorization} alt={item.title} className="cover-image" allowUnblur />
+        ) : (
+          <div className="image-placeholder" style={{ fontSize: 26, fontWeight: 800 }}>
+            #{item.rank}
+          </div>
+        )}
+        {primaryHref ? (
+          <a href={primaryHref} className="browse-cover-link" onClick={(e) => jump(e, primaryHref, navigate)}>
+            <div className="browse-cover-top-badges">
+              <span className="browse-badge" style={rankBadgeColor ? { background: rankBadgeColor } : undefined}>
+                #{item.rank}
+              </span>
+            </div>
+            <div className="browse-cover-bottom-scrim">
+              <span>{{ work: t('作品'), actress: t('人物'), seller: t('卖家') }[item.kind]}</span>
+              {item.kind === 'work' && chapterCount !== undefined ? (
+                <span>
+                  {chapterCount} {t('集')}
+                </span>
+              ) : null}
+              {item.metricText ? <span>{item.metricText}</span> : null}
+            </div>
+          </a>
+        ) : null}
+      </div>
+      <div className="browse-card-body work-meta">
+        <h3 className="browse-card-title">
+          {primaryHref ? (
+            <a href={primaryHref} onClick={(e) => jump(e, primaryHref, navigate)}>
+              {item.title}
+            </a>
+          ) : (
+            item.title
+          )}
+        </h3>
+        {item.subtitle ? <p className="browse-card-subtitle">{item.subtitle}</p> : null}
+        {workHref && searchHref ? (
+          <div className="action-row" style={{ marginTop: 6, marginBottom: 0 }}>
+            <a className="chip" href={searchHref} onClick={(e) => jump(e, searchHref!, navigate)}>
+              {hasSearchTarget ? t('搜索') : t('跨站搜索')}
+            </a>
+          </div>
+        ) : original ? (
+          <div className="action-row" style={{ marginTop: 6, marginBottom: 0 }}>
+            <a className="chip" href={original} target="_blank" rel="noopener noreferrer">
+              {t('打开原站')}
+            </a>
+          </div>
+        ) : null}
+      </div>
+    </article>
   );
 }

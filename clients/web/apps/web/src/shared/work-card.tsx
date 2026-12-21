@@ -4,6 +4,7 @@ import { workIdentityKey } from '@hentai-park/domain-model';
 import type { ApiWork } from '../api.js';
 import { CategoryCatalog, SourceNames, hrefFor, navigateClick } from '../app/app-context.js';
 import { mediaLabels } from '../browse-ui.js';
+import { useChapterCount } from '../chapter-counts.js';
 import { FavoriteButton } from './favorite-button.js';
 import { CategoryEditor } from '../collection-controls.js';
 import { CoverImage } from '../cover-image.js';
@@ -14,8 +15,9 @@ import { PreferenceSettingsContext } from '../preferences.js';
 import { DiscoveryTitle } from '../discovery-translation.js';
 import { HistoryCardActions } from './history-card-actions.js';
 
-function formatCompactMeta(work: ApiWork): string {
+function formatCompactMeta(work: ApiWork, chapterCount: number | undefined): string {
   const parts: string[] = [];
+  if (chapterCount !== undefined) parts.push(`${chapterCount} ${t('集')}`);
   if (typeof work.pages === 'number' && work.pages > 0) parts.push(`${work.pages}P`);
   if (work.duration !== undefined && String(work.duration).trim()) parts.push(String(work.duration));
   if (work.rating !== undefined && work.rating !== null) parts.push(`★ ${work.rating}`);
@@ -61,6 +63,9 @@ export function WorkCard({
   useBackDismissable(sheetOpen, closeMenu);
 
   const isLive = work.category === 'live';
+  const cachedCount =
+    typeof work.chapterCount === 'number' && work.chapterCount > 0 ? work.chapterCount : undefined;
+  const chapterCount = useChapterCount(work) ?? cachedCount;
   const coverAspect =
     isLive || work.mediaKind === 'video' || work.mediaKind === 'article'
       ? '16 / 9'
@@ -80,7 +85,7 @@ export function WorkCard({
   ]
     .filter(Boolean)
     .join(' · ');
-  const scrimMeta = progressLabel ?? formatCompactMeta(work);
+  const scrimMeta = progressLabel ?? formatCompactMeta(work, chapterCount);
 
   return (
     <article
@@ -133,10 +138,6 @@ export function WorkCard({
           <div className="browse-cover-top-badges">
             {isLive ? (
               <span className="browse-badge browse-badge-live">LIVE</span>
-            ) : prefs.badgeUnread !== false && Number(work.unreadCount) > 0 ? (
-              <span className="browse-badge browse-badge-accent">
-                {work.unreadCount} {t('未读')}
-              </span>
             ) : prefs.badgeDownloaded !== false && work.downloaded === true ? (
               <span className="browse-badge">{t('已下载')}</span>
             ) : (

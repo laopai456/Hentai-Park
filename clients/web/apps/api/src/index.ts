@@ -266,20 +266,29 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
     let logins:SourceLogins|undefined;let chats:LiveChats|undefined;
     let special:ReturnType<typeof registerSpecialRoutes>|undefined;
     const sessions = installSessions(app, {...options,securitySettings:()=>{const pinHash=readSetting('__appLockPin');return {appLockEnabled:readSetting('appLockEnabled')===true,appLockTimeoutMs:Number(readSetting('appLockAfter')??0)*1000,appLockPinHash:typeof pinHash==='string'&&pinHash?pinHash:undefined};},saveAppLockPinHash:(hash)=>{const now=new Date().toISOString();if(!hash)db.db.prepare("DELETE FROM app_settings WHERE key='__appLockPin'").run();else db.db.prepare("INSERT INTO app_settings(key,value_json,updated_at) VALUES('__appLockPin',?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at").run(JSON.stringify(hash),now);}}, (id) => { media.revokeSession(id); options.catalog?.revokeSession(id); void special?.revokeSession(id); chats?.revoke(id);void logins?.revoke(id); });
-    const present=(request:FastifyRequest,work:Row)=>{const source=String(work.source),id=String(work.workId??work.id),stats=db.db.prepare(`SELECT COUNT(*) AS total,SUM(CASE WHEN read_state!='read' THEN 1 ELSE 0 END) AS unread FROM chapters WHERE source=? AND work_id=? AND ${listedChapter}`).get(source,id);return {...(catalog?catalog.presentWork(work,sessions.id(request)):{...work,cover:undefined}),unreadCount:Number(stats?.total)?Number(stats?.unread):null,downloaded:Boolean(db.db.prepare("SELECT 1 FROM download_tasks WHERE source=? AND work_id=? AND status='completed' LIMIT 1").get(source,id))};};
+    // 目录章节数口径与详情页选集一致：absentFromDirectory=0、排除帖子媒体节点与字幕/脚本等辅助节点；过期=站点内容更新晚于章节同步时间或同步超 7 天。
+    const chapterStale=(meta:Row,contentUpdatedAt:unknown)=>{const synced=typeof meta.chaptersSyncedAt==='string'?meta.chaptersSyncedAt:undefined;if(!synced)return false;const syncedAt=Date.parse(synced);if(!Number.isFinite(syncedAt))return false;const content=typeof contentUpdatedAt==='string'?Date.parse(contentUpdatedAt):NaN;return (Number.isFinite(content)&&content>syncedAt)||(Date.now()-syncedAt>7*86400000);};
+    const rowMeta=(work:Row):Row=>{const raw=work.metadata_json;if(typeof raw!=='string')return work;try{return JSON.parse(raw||'{}') as Row;}catch{return {};}};
+    const listedExpression="SUM(CASE WHEN COALESCE(json_extract(node_metadata_json,'$.absentFromDirectory'),0)=0 AND json_extract(node_metadata_json,'$.postMediaId') IS NULL AND COALESCE(json_extract(node_metadata_json,'$.postText'),0)<>1 AND (node_type IS NULL OR node_type IN ('audio','video','image')) THEN 1 ELSE 0 END)";
+    const present=(request:FastifyRequest,work:Row)=>{const source=String(work.source),id=String(work.workId??work.id),stats=db.db.prepare(`SELECT COUNT(*) AS total,SUM(CASE WHEN read_state!='read' THEN 1 ELSE 0 END) AS unread,${listedExpression} AS listed FROM chapters WHERE source=? AND work_id=? AND ${listedChapter}`).get(source,id);const listed=Number(stats?.listed??0);return {...(catalog?catalog.presentWork(work,sessions.id(request)):{...work,cover:undefined}),unreadCount:Number(stats?.total)?Number(stats?.unread):null,chapterCount:listed>0?listed:null,chapterCountStale:listed>0?chapterStale(rowMeta(work),work.content_updated_at??work.contentUpdatedAt):false,downloaded:Boolean(db.db.prepare("SELECT 1 FROM download_tasks WHERE source=? AND work_id=? AND status='completed' LIMIT 1").get(source,id))};};
     const presentWorks=(request:FastifyRequest,works:Row[])=>{
       if(!works.length)return [];
       if(works.length===1)return [present(request,works[0]!)];
       const bySource=new Map<string,Set<string>>();
       for(const w of works){const s=String(w.source),id=String(w.workId??w.id);let set=bySource.get(s);if(!set){set=new Set();bySource.set(s,set);}set.add(id);}
       const unreadMap=new Map<string,number|null>();
+      const listedMap=new Map<string,number>();
+      const staleMap=new Map<string,boolean>();
       const downloadedSet=new Set<string>();
       for(const [src,idsSet] of bySource){
         const ids=[...idsSet];
         for(let i=0;i<ids.length;i+=200){
           const slice=ids.slice(i,i+200),ph=slice.map(()=>'?').join(',');
-          for(const row of db.db.prepare(`SELECT work_id,COUNT(*) AS total,SUM(CASE WHEN read_state!='read' THEN 1 ELSE 0 END) AS unread FROM chapters WHERE source=? AND work_id IN (${ph}) GROUP BY work_id`).all(src,...slice) as Row[]){
-            unreadMap.set(`${src}\0${row.work_id}`,Number(row.total)?Number(row.unread):null);
+          for(const row of db.db.prepare(`SELECT c.work_id AS work_id,COUNT(*) AS total,SUM(CASE WHEN c.read_state!='read' THEN 1 ELSE 0 END) AS unread,${listedExpression.replace(/node_metadata_json|node_type/g,(name)=>'c.'+name)} AS listed, w.metadata_json AS metadata_json, w.content_updated_at AS content_updated_at FROM chapters c JOIN works w ON w.source=c.source AND w.work_id=c.work_id WHERE c.source=? AND c.work_id IN (${ph}) GROUP BY c.work_id`).all(src,...slice) as Row[]){
+            const key=`${src}\0${row.work_id}`;
+            unreadMap.set(key,Number(row.total)?Number(row.unread):null);
+            listedMap.set(key,Number(row.listed));
+            staleMap.set(key,chapterStale(rowMeta(row),row.content_updated_at));
           }
           for(const row of db.db.prepare(`SELECT DISTINCT work_id FROM download_tasks WHERE source=? AND status='completed' AND work_id IN (${ph})`).all(src,...slice) as Row[]){
             downloadedSet.add(`${src}\0${row.work_id}`);
@@ -287,7 +296,7 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
         }
       }
       const sid=sessions.id(request);
-      return works.map(work=>{const src=String(work.source),id=String(work.workId??work.id),key=`${src}\0${id}`;return {...(catalog?catalog.presentWork(work,sid):{...work,cover:undefined}),unreadCount:unreadMap.get(key)??null,downloaded:downloadedSet.has(key)};});
+      return works.map(work=>{const src=String(work.source),id=String(work.workId??work.id),key=`${src}\0${id}`,listed=Number(listedMap.get(key)??0);return {...(catalog?catalog.presentWork(work,sid):{...work,cover:undefined}),unreadCount:unreadMap.get(key)??null,chapterCount:listed>0?listed:null,chapterCountStale:listed>0?staleMap.get(key)===true:false,downloaded:downloadedSet.has(key)};});
     };
     const blockPreferences=()=>({blockedWords:readSetting('blockedWords'),blockedAuthors:readSetting('blockedAuthors'),blockedWorks:readSetting('blockedWorks'),hidePreviews:readSetting('hidePreviews'),blockedTagAliases:readSetting('blockedTagAliases'),blockPresets:readSetting('blockPresets'),blockedAuthorWorks:readSetting('blockedAuthorWorks')});
     const isBlocked=(work:Row)=>isWorkBlocked(work,blockPreferences());
@@ -438,7 +447,9 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
 });
         router.get('/sources/:key/rankings/:board/options',async(request)=>{if(!catalog)throw unavailable('catalog unavailable');const params=request.params as Query;return {...await catalog.rankingOptions(sourceKey(params.key),stringValue(params.board,'board',128),signal(request)),requestId:request.id};});
         router.get('/albums/:source',async request=>{if(!catalog)throw unavailable('source host unavailable');const p=request.params as Query,q=queryObject(request);let scope;try{scope=JSON.parse(stringValue(q.scope,'scope',16384));}catch{throw bad('invalid album scope');}const result=await catalog.album({source:sourceKey(p.source),scope,cursor:q.cursor===undefined?undefined:stringValue(q.cursor,'cursor',256)},sessions.id(request),signal(request));return {...result,items:(result.items as Row[]).map(row=>({...row,blocked:isBlocked(row),media:(row.media as Row[]).map(item=>({...item,hiddenByPreferences:readSetting('hidePreviews')===true&&item.previewOnly===true}))})),requestId:request.id};});
-        router.get('/rankings',async(request)=>{if(!catalog)throw unavailable('catalog unavailable');const query=queryObject(request);let options:Record<string,unknown>|undefined;if(query.options!==undefined){try{options=JSON.parse(stringValue(query.options,'options',16384));if(!options||typeof options!=='object'||Array.isArray(options))throw new Error();}catch{throw bad('options must be an object');}}const src=sourceKey(query.source);const res=await catalog.rankings({source:src,board:stringValue(query.board,'board',128),options,cursor:query.cursor===undefined?undefined:stringValue(query.cursor,'cursor',256),limit:query.limit===undefined?24:integer(query.limit,'limit',1,200)},signal(request));return {...res,items:catalog.presentRankingItems(src,res.items,sessions.id(request)),requestId:request.id};});
+        router.get('/rankings',async(request)=>{if(!catalog)throw unavailable('catalog unavailable');const query=queryObject(request);let options:Record<string,unknown>|undefined;if(query.options!==undefined){try{options=JSON.parse(stringValue(query.options,'options',16384));if(!options||typeof options!=='object'||Array.isArray(options))throw new Error();}catch{throw bad('options must be an object');}}const src=sourceKey(query.source);const res=await catalog.rankings({source:src,board:stringValue(query.board,'board',128),options,cursor:query.cursor===undefined?undefined:stringValue(query.cursor,'cursor',256),limit:query.limit===undefined?24:integer(query.limit,'limit',1,200)},signal(request));const items=catalog.presentRankingItems(src,res.items,sessions.id(request));const rankIds=[...new Set(items.filter((item:Row)=>item.kind==='work'&&item.workId).map((item:Row)=>String(item.workId)))];const rankListed=new Map<string,{listed:number;synced:unknown;content:unknown}>();
+for(let i=0;i<rankIds.length;i+=200){const slice=rankIds.slice(i,i+200),ph=slice.map(()=>'?').join(',');for(const row of db.db.prepare(`SELECT c.work_id AS work_id,${listedExpression.replace(/node_metadata_json|node_type/g,(name)=>'c.'+name)} AS listed, w.metadata_json AS metadata_json, w.content_updated_at AS content_updated_at FROM chapters c JOIN works w ON w.source=c.source AND w.work_id=c.work_id WHERE c.source=? AND c.work_id IN (${ph}) GROUP BY c.work_id`).all(src,...slice) as Row[]){rankListed.set(String(row.work_id),{listed:Number(row.listed),synced:rowMeta(row).chaptersSyncedAt,content:row.content_updated_at});}}
+return {...res,items:items.map((item:Row)=>{const state=item.kind==='work'&&item.workId?rankListed.get(String(item.workId)):undefined;const listed=state?state.listed:0;return listed>0?{...item,chapterCount:listed,chapterCountStale:chapterStale({chaptersSyncedAt:state!.synced} as Row,state!.content)}:item;}),requestId:request.id};});
         router.get('/works', async (request) => {
           const query=queryObject(request);const source=query.source===undefined?undefined:sourceKey(query.source);
           if(catalog&&source){
@@ -755,7 +766,7 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
         router.post('/search/history/edit', async request => {
           const {bucket,operation,word} = bodyObject(request.body);
           if (!Array.isArray(bucket) || !(bucket.length===1 && bucket[0]==='all' ||
-            bucket.length===2 && typeof bucket[1]==='string' && (bucket[0]==='domain' && domainOrder.includes(bucket[1]) ||
+            bucket.length===2 && typeof bucket[1]==='string' && (bucket[0]==='domain' && [...domainOrder,'tavern'].includes(bucket[1]) ||
               bucket[0]==='source' && /^[A-Za-z0-9_-]{1,128}$/.test(bucket[1])))) throw bad('Invalid search history scope');
           if (operation!=='remember' && operation!=='remove' && operation!=='clear') throw bad('Invalid search history edit');
           const term = operation==='clear' ? '' : stringValue(word,'word',1024).trim();

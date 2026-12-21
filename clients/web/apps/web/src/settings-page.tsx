@@ -580,7 +580,6 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
               'libraryFilterKind',
               'libraryFilterDownloaded',
               'libraryFilterUnread',
-              'badgeUnread',
               'badgeDownloaded',
               'badgeSource',
               'libraryUpdateHours',

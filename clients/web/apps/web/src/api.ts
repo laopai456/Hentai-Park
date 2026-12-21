@@ -113,6 +113,8 @@ export type ApiWork = {
   summary?: string | null;
   unreadCount?: number | null;
   downloaded?: boolean;
+  chapterCount?: number | null;
+  chapterCountStale?: boolean;
   coverAspect?: number;
   coverBlurred?: boolean;
   subtitle?: string;
@@ -341,6 +343,8 @@ export type RankingItem = {
   keyword?: string;
   subtitle?: string;
   metricText?: string;
+  chapterCount?: number | null;
+  chapterCountStale?: boolean;
   coverAuthorization?: MediaTokenRequest;
 };
 export type ReverseMatch = {
