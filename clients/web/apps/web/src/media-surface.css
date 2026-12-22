@@ -33,6 +33,9 @@
  .media-actions button:hover { background: #ffffff26; }
  .media-surface .media-actions button:not(:disabled):hover { background: #ffffff26; color: #fff; }
 }
+/* 最大化态替换播放设置按钮的「当前集/总集数」指示：随底栏排版，数字对齐防跳动。 */
+.media-episode { flex-shrink: 0; padding: 8px; white-space: nowrap; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: #fff; }
+.media-surface-audio .media-episode { color: var(--browse-text); }
 .media-volume { flex-shrink: 0; white-space: nowrap; margin-inline-end: auto; display: flex; gap: 8px; align-items: center; font-size: 12px; }
 .media-volume input { width: 72px; accent-color: var(--control-accent); }
 .media-settings { position: absolute; bottom: 108px; inset-inline-end: 12px; width: min(360px,calc(100% - 24px)); max-height: calc(100% - 132px); overflow-y: auto; background: var(--browse-surface); color: var(--browse-text); padding: 16px; border: 1px solid var(--browse-border); border-radius: 12px; box-shadow: var(--desktop-shadow); }

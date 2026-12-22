@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { StatusMessage } from '@hentai-park/design-system';
 import { chapterIdentityKey } from '@hentai-park/domain-model';
-import { ApiError, api, directImageUrl, mediaUrl, request, type MediaTokenRequest, type ReaderPayload } from '../api.js';
+import { ApiError, allPages, api, directImageUrl, mediaUrl, request, type MediaTokenRequest, type ReaderPayload } from '../api.js';
 import { navigateClick } from '../app/app-context.js';
 import { MediaChoices, ReaderNavigation } from '../content-controls.js';
 import { CoverImage } from '../cover-image.js';
@@ -610,6 +610,21 @@ export function ReaderContent({
   );
   const audio = mediaKind === 'voice';
   const playback = audio || mediaKind === 'video';
+  /* 最大化时以「当前集/总集数」替代播放设置按钮：本地目录一次遍历取位置与总数（同一作品跨集复用缓存）；查不到当前集（如音声嵌套目录）时按钮保留。 */
+  const episodeDirectory = useAsync(
+    (signal) =>
+      playback && navigate
+        ? allPages((params) => api.chapters(reader.source, reader.workId, params, signal))
+        : Promise.resolve([]),
+    [playback, navigate, reader.source, reader.workId],
+    undefined,
+    { cacheKey: 'episode-directory:' + reader.source + ':' + reader.workId },
+  );
+  const episodeIndex = episodeDirectory.data?.findIndex((chapter) => chapter.chapterId === reader.chapterId) ?? -1;
+  const episodeLabel =
+    episodeIndex >= 0 && (episodeDirectory.data?.length ?? 0) > 1
+      ? `${episodeIndex + 1}/${episodeDirectory.data!.length}`
+      : undefined;
   const [controlError, setControlError] = useState('');
   const canFullscreen = document.fullscreenEnabled !== false && typeof document.documentElement.requestFullscreen === 'function';
   const displayControl = (name: string, action: () => Promise<unknown>) => {
@@ -774,6 +789,7 @@ export function ReaderContent({
           audio={audio}
           title={reader.workTitle || reader.title}
           subtitle={reader.title}
+          episode={episodeLabel}
           artwork={
             audioWork.data?.coverAuthorization ? (
               <CoverImage authorization={audioWork.data.coverAuthorization} alt={audioWork.data.title} />
