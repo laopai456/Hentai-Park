@@ -1,10 +1,37 @@
 import { uuid } from './uuid.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, directImageUrl, mediaUrl, type MediaTokenRequest } from './api.js';
 import { useSharedState } from './native.js';
 import { t } from './i18n.js';
 
 export type CoverScope = 'cards' | 'transient';
+
+// <img> 的 onError 不暴露失败状态码：失败后用 fetch 复核同一地址，把真实原因显示在失败卡片上。
+// 只复核一次失败封面（媒体桶限流充足），成功则维持通用文案，交给用户手点重试。
+function coverReason(code?: string): string | undefined {
+  switch (code) {
+    case 'NETWORK': return t('网络中断');
+    case 'TIMEOUT': return t('连接超时');
+    case 'HTTP':
+    case 'PARSE': return t('站点响应异常');
+    case 'CLOUDFLARE': return t('需要原站验证');
+    case 'AUTH':
+    case 'LOGIN_REQUIRED': return t('需要登录');
+    default: return undefined;
+  }
+}
+async function probeCoverReason(url: string): Promise<string | undefined> {
+  try {
+    const response = await fetch(url, { credentials: 'include' });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => null)) as { error?: { code?: string } } | null;
+      return coverReason(body?.error?.code);
+    }
+    return undefined;
+  } catch {
+    return t('网络中断');
+  }
+}
 
 let cacheVersion = 0;
 const refreshKey = 'hp:cover-refresh';
@@ -71,6 +98,9 @@ export function CoverImage({
   const [error, setError] = useState<string>();
   const [unblurred, setUnblurred] = useState(false);
   const [, setBuster] = useState(cacheVersion);
+  // 失败原因复核是异步的：重试后丢弃迟到结果，避免覆盖新一轮加载的状态。
+  const attemptRef = useRef(attempt);
+  attemptRef.current = attempt;
 
   useEffect(() => {
     const listener = () => setBuster(cacheVersion);
@@ -136,7 +166,15 @@ export function CoverImage({
             alt={alt}
             loading={eager ? 'eager' : 'lazy'}
             decoding="async"
-            onError={() => setError(t('图片加载失败，请重试。'))}
+            onError={() => {
+              const probed = resolvedSrc;
+              const atError = attempt;
+              setError(t('图片加载失败，请重试。'));
+              if (!probed) return;
+              void probeCoverReason(probed).then((reason) => {
+                if (reason && attemptRef.current === atError) setError(t('图片加载失败（{reason}）', { reason }));
+              });
+            }}
           />
           {allowUnblur && shared.coverBlur ? (
             <button

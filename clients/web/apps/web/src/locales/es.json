@@ -1980,5 +1980,8 @@
   "测速下载不完整": "Descarga incompleta de la prueba",
   "测速配置无效": "Configuración de prueba no válida",
   "网络中断": "Red interrumpida",
-  "出口离线": "Salida sin conexión"
+  "出口离线": "Salida sin conexión",
+  "图片加载失败（{reason}）": "Error al cargar la imagen ({reason})",
+  "站点响应异常": "Respuesta anómala del sitio",
+  "需要原站验证": "Se requiere verificación del sitio"
 }

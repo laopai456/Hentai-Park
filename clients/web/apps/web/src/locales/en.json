@@ -1980,5 +1980,8 @@
   "测速下载不完整": "Speed test download incomplete",
   "测速配置无效": "Invalid speed test configuration",
   "网络中断": "Network interrupted",
-  "出口离线": "Exit offline"
+  "出口离线": "Exit offline",
+  "图片加载失败（{reason}）": "Image failed to load ({reason})",
+  "站点响应异常": "Bad site response",
+  "需要原站验证": "Site verification required"
 }
