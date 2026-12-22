@@ -29,6 +29,7 @@ function speedtestLine(item: EgressSpeedtestItem): string {
 
 export function EgressSwitch() {
   const [mode, setMode] = useState<EgressMode | undefined>(undefined);
+  const [proxyOnline, setProxyOnline] = useState(true);
   const [hidden, setHidden] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [switchError, setSwitchError] = useState<string>();
@@ -43,6 +44,7 @@ export function EgressSwitch() {
       egress().then((state) => {
         if (!active) return;
         setMode(state.mode);
+        setProxyOnline(state.proxyOnline !== false);
         setHidden(false);
       }).catch((error: unknown) => {
         if (!active) return;
@@ -123,13 +125,16 @@ export function EgressSwitch() {
       >
         {testing ? t('正在测速') : t('测速')}
       </button>
+      {proxyOnline === false ? (
+        <span className="egress-status" role="status">{t('出口离线')}</span>
+      ) : null}
       {switchError ? (
         <span className="egress-status" role="alert">{switchError}</span>
       ) : null}
       {panelOpen ? (
         <div className="egress-panel" role="status" aria-live="polite">
           <strong>{t('出口模式')}</strong>
-          {testing ? <span>{t('正在测速')}</span> : items?.map((item) => <span className="egress-line" key={item.name}>{speedtestLine(item)}</span>)}
+          {testing ? <span>{t('正在测速')}</span> : items?.map((item, index) => <span className="egress-line" key={item.name + index}>{speedtestLine(item)}</span>)}
         </div>
       ) : null}
     </div>

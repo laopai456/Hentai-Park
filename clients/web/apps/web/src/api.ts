@@ -570,7 +570,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 // 出口模式：实例配置 EGRESS_MODE_FILE 后可用，未配置时 GET 返回 404，控件整体隐藏。
 export type EgressMode = 'split' | 'mihomo' | 'tokyo';
 export type EgressSpeedtestItem = { name: string; ok: boolean; mbps?: number; ms: number; error?: string };
-export function egress(): Promise<{ available: boolean; mode: EgressMode }> {
+export function egress(): Promise<{ available: boolean; mode: EgressMode; proxyOnline: boolean }> {
   return request('/api/v1/egress');
 }
 export function setEgressMode(mode: EgressMode): Promise<{ mode: EgressMode }> {

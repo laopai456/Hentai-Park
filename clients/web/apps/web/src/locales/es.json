@@ -1979,5 +1979,6 @@
   "测速响应异常": "Respuesta anómala de la prueba",
   "测速下载不完整": "Descarga incompleta de la prueba",
   "测速配置无效": "Configuración de prueba no válida",
-  "网络中断": "Red interrumpida"
+  "网络中断": "Red interrumpida",
+  "出口离线": "Salida sin conexión"
 }

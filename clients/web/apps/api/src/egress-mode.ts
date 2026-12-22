@@ -27,6 +27,16 @@ async function currentMode(file:string):Promise<EgressMode>{
 }
 
 type Upstream={name:string;host:string;port:number;auth:string|null;broken:boolean};
+function parseProxyUrl(name:string,url:string):Upstream{
+  const upstream:Upstream={name,host:'',port:0,auth:null,broken:false};
+  try{
+    const parsed=new URL(url);
+    if(parsed.protocol!=='http:'||!parsed.hostname||!parsed.port)throw new Error('CONFIG');
+    upstream.host=parsed.hostname;upstream.port=Number(parsed.port);
+    if(parsed.username)upstream.auth='Basic '+Buffer.from(`${decodeURIComponent(parsed.username)}:${decodeURIComponent(parsed.password)}`).toString('base64');
+  }catch{upstream.broken=true;}
+  return upstream;
+}
 // EGRESS_UPSTREAMS：分号分隔的 name=代理地址 列表。名字进响应，地址只用于建连接。
 function parseUpstreams():Upstream[]|undefined{
   const raw=process.env.EGRESS_UPSTREAMS?.trim();
@@ -36,16 +46,28 @@ function parseUpstreams():Upstream[]|undefined{
     const at=part.indexOf('=');
     const name=at<0?'':part.slice(0,at).trim();
     if(!/^[A-Za-z0-9_-]{1,32}$/.test(name))continue;
-    const upstream:Upstream={name,host:'',port:0,auth:null,broken:false};
-    try{
-      const parsed=new URL(at<0?'':part.slice(at+1).trim());
-      if(parsed.protocol!=='http:'||!parsed.hostname||!parsed.port)throw new Error('CONFIG');
-      upstream.host=parsed.hostname;upstream.port=Number(parsed.port);
-      if(parsed.username)upstream.auth='Basic '+Buffer.from(`${decodeURIComponent(parsed.username)}:${decodeURIComponent(parsed.password)}`).toString('base64');
-    }catch{upstream.broken=true;}
-    items.push(upstream);
+    items.push(parseProxyUrl(name,at<0?'':part.slice(at+1).trim()));
   }
   return items;
+}
+// 实例实际出口（WEB_HTTP_PROXY）：离线提示与测速首项都探测它；URL 解析失败按未配置处理。
+function proxyUpstream():Upstream|undefined{
+  const raw=process.env.WEB_HTTP_PROXY?.trim();
+  if(!raw)return undefined;
+  const upstream=parseProxyUrl('router',raw);
+  return upstream.broken?undefined:upstream;
+}
+// TCP 探测出口端口；未配置出口时恒为在线（无探测对象）。
+function probeProxy(timeoutMs=1200):Promise<boolean>{
+  const target=proxyUpstream();
+  if(!target)return Promise.resolve(true);
+  return new Promise((resolve)=>{
+    const socket=net.connect(target.port,target.host);
+    socket.setTimeout(timeoutMs);
+    socket.once('connect',()=>{socket.destroy();resolve(true);});
+    socket.once('error',()=>resolve(false));
+    socket.once('timeout',()=>{socket.destroy();resolve(false);});
+  });
 }
 
 // 等待套接字事件；error/close 都按当前阶段失败收口，总超时由外层统一销毁并带 TIMEOUT。
@@ -134,7 +156,7 @@ export function registerEgressRoutes(router:FastifyInstance){
   router.get('/egress',async request=>{
     const file=modeFile();
     if(!file)throw fail('NOT_FOUND',404);
-    return {available:true,mode:await currentMode(file),requestId:request.id};
+    return {available:true,mode:await currentMode(file),proxyOnline:await probeProxy(),requestId:request.id};
   });
   // 原子写：同目录临时文件+rename，分流器 mtime 监听即时生效，并发写最后落盘者胜出。
   router.post('/egress',async request=>{
@@ -151,8 +173,13 @@ export function registerEgressRoutes(router:FastifyInstance){
     return {mode,requestId:request.id};
   });
   router.post('/egress/speedtest',async request=>{
-    const upstreams=parseUpstreams();
-    if(!modeFile()||!upstreams)throw fail('NOT_FOUND',404);
+    const configured=parseUpstreams();
+    const proxy=proxyUpstream();
+    if(!modeFile()||(!configured&&!proxy))throw fail('NOT_FOUND',404);
+    const upstreams=configured??[];
+    // router=实例实际出口整链实测（按当前模式转发），放最前；与清单重名时跳过避免同名重复项。
+    if(proxy&&!upstreams.some(item=>item.name===proxy.name))upstreams.unshift(proxy);
+    if(!upstreams.length)throw fail('NOT_FOUND',404);
     return {items:await Promise.all(upstreams.map(speedtestUpstream)),requestId:request.id};
   });
 }

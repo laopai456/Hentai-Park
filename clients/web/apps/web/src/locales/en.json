@@ -1979,5 +1979,6 @@
   "测速响应异常": "Unexpected speed test response",
   "测速下载不完整": "Speed test download incomplete",
   "测速配置无效": "Invalid speed test configuration",
-  "网络中断": "Network interrupted"
+  "网络中断": "Network interrupted",
+  "出口离线": "Exit offline"
 }
