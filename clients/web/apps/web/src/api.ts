@@ -567,6 +567,19 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   return body as T;
 }
 
+// 出口模式：实例配置 EGRESS_MODE_FILE 后可用，未配置时 GET 返回 404，控件整体隐藏。
+export type EgressMode = 'split' | 'mihomo' | 'tokyo';
+export type EgressSpeedtestItem = { name: string; ok: boolean; mbps?: number; ms: number; error?: string };
+export function egress(): Promise<{ available: boolean; mode: EgressMode }> {
+  return request('/api/v1/egress');
+}
+export function setEgressMode(mode: EgressMode): Promise<{ mode: EgressMode }> {
+  return request('/api/v1/egress', { method: 'POST', body: JSON.stringify({ mode }) });
+}
+export function egressSpeedtest(): Promise<{ items: EgressSpeedtestItem[] }> {
+  return request('/api/v1/egress/speedtest', { method: 'POST', body: JSON.stringify({}) });
+}
+
 const sharedGets = new Map<string, Promise<unknown>>();
 function sharedGet<T>(path: string): Promise<T> {
   const existing = sharedGets.get(path);

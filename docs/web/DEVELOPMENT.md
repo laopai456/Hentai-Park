@@ -22,6 +22,8 @@ Linux 原生运行还需 Playwright 系统库，可使用 `playwright install --
 
 运行路径从脚本位置确定，`.env` 固定读取 `clients/web/.env`，相对 `DATA_DIR` 和 `DOWNLOAD_DIR` 相对 `clients/web` 解释。默认数据位于 `clients/web/data`。启动器保留项目路径隔离的互斥、Windows Job Object 子进程回收、关闭通知及浏览器自动打开。
 
+出口模式端点（`apps/api/src/egress-mode.ts`）在 `.env` 配置 `EGRESS_MODE_FILE`（模式文件绝对路径）后暴露，全部走实例既有的会话、CSRF 和私网校验：`GET /api/v1/egress` 读取当前模式（缺文件、空值或非法值与外部分流进程同口径，按默认值上报）；`POST /api/v1/egress` 校验模式取值（`split`、`mihomo`、`tokyo`）后原子写回模式文件（同目录临时文件加改名），外部进程按修改时间热加载，写回后新连接立即改走新出口，无需重启实例；`POST /api/v1/egress/speedtest` 对 `EGRESS_UPSTREAMS`（分号分隔的 `名称=代理地址` 列表，值可含凭据，只存本地 `.env`，不入仓库）声明的每个上游建立 CONNECT 隧道下载测速文件，回报 `{ ok, mbps, ms }`，失败给错误码，总超时 15 秒、多路并行。未配置 `EGRESS_MODE_FILE` 时三个端点一律 404，前台整体隐藏，其他部署零影响。
+
 构建将工作区锁文件对应的 `park-daemon` 放入 `apps/api/dist/`。实例启动时通过标准输入管道管理子进程寿命，读取它实际绑定的回环端口，每次启动单独生成内部 Bearer 凭据。浏览器继续使用原来同源的会话、CSRF 和 URL。离线内容、文件 Range 和历史写入经该通道传输。历史命令在同一 SQLite 事务检查版本，提交进度、实例事件、SSE 修订和幂等回执。离线文件由任务 ID 的 SHA-256 目录及文件资源序号定位。旧客户端草稿保留在相同 origin 的 IndexedDB。
 
 纵向漫画阅读器在上方图片解码改变排版时，会把保存页重新对齐到视口。翻页控件直接写入所选页，滚轮、触摸、键盘或滚动条产生的正文滚动按实际可见页写入。在线章节和离线下载共用这套定位逻辑。

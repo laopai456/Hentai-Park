@@ -1966,5 +1966,18 @@
   "重新检测全部": "Comprobar todo",
   "当前范围的站点暂时无法访问": "Los sitios de este ámbito no son accesibles por ahora",
   "可在站点管理中重新检测": "Compruébalos de nuevo en Gestionar sitios",
-  "暂停在线联想和自动联网检查": "Se pausan las sugerencias en línea y las comprobaciones automáticas de red"
+  "暂停在线联想和自动联网检查": "Se pausan las sugerencias en línea y las comprobaciones automáticas de red",
+  "出口模式": "Modo de salida",
+  "分流": "Reparto",
+  "测速": "Prueba de velocidad",
+  "正在测速": "Probando velocidad",
+  "切换失败": "Error al cambiar",
+  "代理无法连接": "Proxy inalcanzable",
+  "代理拒绝连接": "El proxy rechazó la conexión",
+  "连接超时": "Tiempo de conexión agotado",
+  "TLS 握手失败": "Error de negociación TLS",
+  "测速响应异常": "Respuesta anómala de la prueba",
+  "测速下载不完整": "Descarga incompleta de la prueba",
+  "测速配置无效": "Configuración de prueba no válida",
+  "网络中断": "Red interrumpida"
 }

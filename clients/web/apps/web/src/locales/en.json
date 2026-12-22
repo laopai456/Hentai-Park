@@ -1966,5 +1966,18 @@
   "重新检测全部": "Re-test all",
   "当前范围的站点暂时无法访问": "Sites in this scope are currently unreachable",
   "可在站点管理中重新检测": "Re-test them in Manage sites",
-  "暂停在线联想和自动联网检查": "Online suggestions and automatic network checks are paused"
+  "暂停在线联想和自动联网检查": "Online suggestions and automatic network checks are paused",
+  "出口模式": "Exit mode",
+  "分流": "Split",
+  "测速": "Speed test",
+  "正在测速": "Testing speed",
+  "切换失败": "Switch failed",
+  "代理无法连接": "Proxy unreachable",
+  "代理拒绝连接": "Proxy refused the connection",
+  "连接超时": "Connection timed out",
+  "TLS 握手失败": "TLS handshake failed",
+  "测速响应异常": "Unexpected speed test response",
+  "测速下载不完整": "Speed test download incomplete",
+  "测速配置无效": "Invalid speed test configuration",
+  "网络中断": "Network interrupted"
 }

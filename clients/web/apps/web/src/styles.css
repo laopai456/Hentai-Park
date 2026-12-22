@@ -175,6 +175,14 @@ html[data-theme='dark'] .collection-tag { background: #193a66; color: #b9d4fa; }
 .filter-row label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; min-width: 0; }
 .filter-row select { flex: 1 1 160px; margin-left: 0; max-width: 100%; min-width: 0; }
 .history-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap:1rem; } .history-grid>li { flex-wrap:wrap; } .top-actions { flex-wrap:wrap; } .instance-status { font-size:.75rem; } @media(max-width:600px) { .topbar { align-items:center; gap:.5rem; flex-wrap:wrap; } .top-actions { gap:.25rem; } }
+.egress-switch { position:relative; display:inline-flex; align-items:center; gap:8px; }
+.egress-switch .egress-tabs { margin-bottom:0; padding:3px; gap:2px; }
+.egress-switch .egress-tabs .segmented-tab { min-height:26px !important; padding:2px 10px !important; font-size:12px; }
+.egress-speedtest { min-height:26px; padding:4px 10px; font-size:12px; }
+.egress-status { font-size:.75rem; color:var(--danger,#b3261e); }
+.egress-panel { position:absolute; top:calc(100% + 8px); inset-inline-end:0; z-index:40; display:grid; gap:4px; min-width:230px; padding:10px 12px; border:1px solid var(--browse-border,#c7ced8); border-radius:12px; background:var(--browse-surface,#fff); color:var(--browse-text,#171717); box-shadow:0 8px 24px rgb(0 0 0 / 12%); font-size:12px; }
+.egress-line { white-space:nowrap; }
+@media (hover: hover) and (pointer: fine) { .egress-switch .segmented-tab:hover { color:var(--browse-text,#171717); } }
 
 .article-reader { color: inherit; max-width: 72ch; margin-inline: auto; padding: var(--space-4, 1rem); }
 .article-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; }

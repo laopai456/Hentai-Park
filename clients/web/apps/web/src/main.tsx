@@ -49,6 +49,7 @@ import {
   useThemeMode,
 } from './native.js';
 import { PageHeader, errorMessage, useAsync, useServerVersion } from './page-ui.js';
+import { EgressSwitch } from './egress-controls.js';
 import { DiscoverPage } from './pages/discover-page.js';
 import { OfflinePage } from './data-controls.js';
 import { DownloadsPage } from './pages/downloads-page.js';
@@ -825,6 +826,7 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
                       <span>{t('搜索')}</span>
                     </a>
                     <GlobalStatus syncError={syncError} navigate={navigate} />
+                    <EgressSwitch />
                     <a
                       className="chip top-preference"
                       href="/settings?section=appearance"
