@@ -730,8 +730,10 @@ export class MediaProxy {
       return this.serveCachedImage(resolved, requestHeaders, method);
     }
 
-    // MP4 ByteRangeCache lookup for small probe/moov ranges (<= 2 MiB)
-    const rangeCacheKey = !grant.image && !grant.playlist && range && method === 'GET' ? `${grant.source}|${canonical}|${range}` : undefined;
+    // MP4 ByteRangeCache lookup for small probe/moov ranges (<= 2 MiB)。playlist 标志是 grant 级的，
+    // 不能拿来排除分片；按 URL 是否登记在播放列表集合判定
+    const isPlaylistUrl = this.playlists.get(token)?.has(canonical) ?? false;
+    const rangeCacheKey = !grant.image && !isPlaylistUrl && range && method === 'GET' ? `${grant.source}|${canonical}|${range}` : undefined;
     if (rangeCacheKey) {
       const hit = this.rangeCache.get(rangeCacheKey);
       if (hit && hit.expires > this.now()) {
@@ -749,9 +751,11 @@ export class MediaProxy {
       }
     }
 
-    // 分片旁路缓存命中（无 Range 的完整分片）：免回源直接服务
+    // 分片旁路缓存命中（无 Range 的完整分片）：免回源直接服务。
+    // 注意不能再用 grant.playlist 排除——那对所有 HLS 授权恒为 true，会让缓存永不生效；
+    // 清单响应本身走上方改写分支返回，这里只需排除登记在册的清单 URL
     const segmentKey =
-      !grant.image && !grant.attachment && !grant.playlist && !range && method === 'GET'
+      !grant.image && !grant.attachment && !isPlaylistUrl && !range && method === 'GET'
         ? `${grant.source}|${canonical}`
         : undefined;
     if (segmentKey) {
@@ -871,7 +875,7 @@ export class MediaProxy {
       return this.serveCachedImage({ bytes: Buffer.from(decoded.bytes), mime: decoded.mime, etag }, requestHeaders, method);
     }
 
-    const isKnownPlaylist = this.playlists.get(token)?.has(canonical) ?? false;
+    const isKnownPlaylist = isPlaylistUrl;
     const decodedResponse =
       method === 'HEAD'
         ? response
