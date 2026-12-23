@@ -23,7 +23,27 @@ export function attachHls(media: HTMLMediaElement, source: string, onError: (mes
     if (media.canPlayType('application/vnd.apple.mpegurl')) { media.src = source; return () => undefined; }
     throw new Error(t("当前浏览器不支持HLS播放"));
   }
-  const player = new Hls({ workerPath, maxBufferLength: 30, backBufferLength: 60, xhrSetup(xhr, url) { const target = new URL(url, window.location.origin); if (!allowed(target)) throw new Error(t("HLS资源不在实例授权链中")); xhr.withCredentials = true; } });
+  const player = new Hls({
+    workerPath,
+    // 缓冲更激进：本地实例链路下尽量吃满带宽；按画面尺寸封顶码率，移动端少拉无用高清档
+    maxBufferLength: 60,
+    maxBufferSize: 90,
+    maxMaxBufferLength: 120,
+    backBufferLength: 60,
+    capLevelToPlayerSize: true,
+    startFragPrefetch: true,
+    // 瞬断恢复：默认 1s 起步、64s 封顶的重试对秒级瞬断太迟钝，收紧节奏
+    fragLoadingMaxRetry: 6,
+    fragLoadingRetryDelay: 500,
+    fragLoadingMaxRetryTimeout: 8000,
+    manifestLoadingMaxRetry: 2,
+    manifestLoadingRetryDelay: 500,
+    manifestLoadingMaxRetryTimeout: 8000,
+    levelLoadingMaxRetry: 2,
+    levelLoadingRetryDelay: 500,
+    levelLoadingMaxRetryTimeout: 8000,
+    xhrSetup(xhr, url) { const target = new URL(url, window.location.origin); if (!allowed(target)) throw new Error(t("HLS资源不在实例授权链中")); xhr.withCredentials = true; },
+  });
   player.on(Hls.Events.ERROR, (_event, data) => {
     if (!data.fatal) return;
     const status = (data.response as {code?: unknown} | undefined)?.code;

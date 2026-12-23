@@ -394,45 +394,61 @@ export async function fetchPinnedResource(
   for (let hop = 0; ; hop++) {
     const { target, addresses } = await validateNetworkUrl(raw, domains, dns.lookup, options.allowPort === true);
     const proxyRemote = addresses[0]?.address === 'proxy-remote';
-    const response = await new Promise<Response>((done, reject) => {
-      const request = https.request(
-        target,
-        {
-          method: options.method ?? 'GET',
-          headers,
-          servername: target.hostname,
-          signal: options.signal,
-          timeout: timeoutMs,
-          agent: pinnedProxyAgent(target, proxyRemote ? undefined : addresses[0], options.signal, timeoutMs),
-          ...(proxyRemote
-            ? {}
-            : {
-                lookup: (_host, value, callback) =>
-                  callback(null, value.all ? addresses : addresses[0]!.address, addresses[0]!.family),
-              }),
-        },
-        (res) => {
-          const resHeaders = new Headers();
-          for (let i = 0; i < res.rawHeaders.length; i += 2) {
-            resHeaders.append(res.rawHeaders[i]!, res.rawHeaders[i + 1]!);
-          }
-          const status = res.statusCode ?? 502;
-          done(
-            new Response(
-              options.method === 'HEAD' || [204, 205, 304].includes(status)
-                ? null
-                : (Readable.toWeb(res) as ReadableStream<Uint8Array>),
-              { status, headers: resHeaders },
-            ),
-          );
-        },
-      );
-      request.on('timeout', () => request.destroy(new HostError('TIMEOUT', 'media request timed out')));
-      request.on('error', (error) =>
-        reject(options.signal?.aborted ? runnerError(toAbortError(options.signal)) : error),
-      );
-      request.end();
-    });
+    const attemptOnce = () =>
+      new Promise<Response>((done, reject) => {
+        const request = https.request(
+          target,
+          {
+            method: options.method ?? 'GET',
+            headers,
+            servername: target.hostname,
+            signal: options.signal,
+            timeout: timeoutMs,
+            agent: pinnedProxyAgent(target, proxyRemote ? undefined : addresses[0], options.signal, timeoutMs),
+            ...(proxyRemote
+              ? {}
+              : {
+                  lookup: (_host, value, callback) =>
+                    callback(null, value.all ? addresses : addresses[0]!.address, addresses[0]!.family),
+                }),
+          },
+          (res) => {
+            const resHeaders = new Headers();
+            for (let i = 0; i < res.rawHeaders.length; i += 2) {
+              resHeaders.append(res.rawHeaders[i]!, res.rawHeaders[i + 1]!);
+            }
+            const status = res.statusCode ?? 502;
+            done(
+              new Response(
+                options.method === 'HEAD' || [204, 205, 304].includes(status)
+                  ? null
+                  : (Readable.toWeb(res) as ReadableStream<Uint8Array>),
+                { status, headers: resHeaders },
+              ),
+            );
+          },
+        );
+        request.on('timeout', () => request.destroy(new HostError('TIMEOUT', 'media request timed out')));
+        request.on('error', (error) =>
+          reject(options.signal?.aborted ? runnerError(toAbortError(options.signal)) : error),
+        );
+        request.end();
+      });
+    // 媒体路径此前无网络层重试：代理握手瞬断、CONNECT 抖动和 5xx 头部失败会直接冒泡成播放错误。
+    // 按 NetworkBroker 的思路做 1 次 250ms 快重试；仅覆盖响应头阶段，流开始后由上层/hls.js 自行恢复。
+    const response = await (async () => {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const result = await attemptOnce();
+          if (attempt > 0 || ![408, 502, 503, 504].includes(result.status)) return result;
+          await result.body?.cancel().catch(() => {});
+          await delayWithSignal(250, options.signal);
+        } catch (error) {
+          if (attempt > 0 || options.signal?.aborted) throw error;
+          await delayWithSignal(250, options.signal);
+        }
+      }
+    })();
 
     if (!REDIRECT_STATUSES.has(response.status) || options.followRedirects === false) {
       Object.defineProperty(response, 'url', { value: target.href });

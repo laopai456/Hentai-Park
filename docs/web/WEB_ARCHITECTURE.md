@@ -38,6 +38,27 @@ Web 插件宿主支持feed分类、videos与webVideo并存、独立album及当�
 
 状态同步使用服务器实体版本判断是否重读，SSE sequence 仅用于全局重放，eventVersion 仅用于聚合事件流。每个浏览器标签页有独立 tabId 和连接生命周期，关闭标签页只终止页面资源。收藏、任务、订阅、账号、设置及主题以服务端提交结果为准，未提交表单和搜索草稿保留在当前标签页。
 
+## 媒体链路
+
+视频/音声播放的加载链：浏览器播放器 → `POST /api/v1/media/tokens` 申请短期 token → `GET /api/v1/media/:token`（`apps/api/src/index.ts` 接线，`apps/api/src/media.ts` 的 MediaProxy 校验授权链并回源）→ `grant.fetchResource`（`apps/api/src/catalog.ts`，镜像候选串行回退）→ `fetchPinnedResource`（`packages/source-host/src/index.ts`，DNS 钉扎校验 + 手动跟随重定向）→ `pinnedProxyAgent`（`packages/source-host/src/proxy.ts`，CONNECT 隧道 + TLS）。直连与代理路径均为 keep-alive 池化连接：代理 agent 按「出口+目标主机+钉扎地址」缓存复用，隧道建立不绑定单个请求的取消信号，单请求中止只销毁自己占用的连接。
+
+浏览器侧格式判定与挂载在 `apps/web/src/pages/reader-page.tsx`：优先 `format` 提示直挂（缺失时 HEAD 探测 content-type，与 hls.js 模块加载并行）；HLS 走 hls.js（`apps/web/src/hls.ts`），MP4 直链挂 `src`。下一集预取在 `apps/web/src/media-prefetch.ts`。调加载速度先查下表，改参数同步更新本表：
+
+| 环节 | 参数 | 位置 |
+|---|---|---|
+| hls.js 缓冲 | maxBufferLength 60s、maxBufferSize 90MB、capLevelToPlayerSize | `apps/web/src/hls.ts` |
+| hls.js 瞬断重试 | 分片/清单 500ms 起步、8s 封顶 | `apps/web/src/hls.ts` |
+| 下一集预取 | 缓冲余量 >15s 才触发；预取开头约 16s（≤8 片/24MB）并读完整分片 | `apps/web/src/media-prefetch.ts` |
+| 代理连接池 | keep-alive 池化，每目标主机 maxSockets 16 / 空闲 8 | `packages/source-host/src/proxy.ts` |
+| 媒体回源快重试 | 响应头阶段 1 次 250ms 重试（408/502/503/504 与网络错误；流开始后不可重试） | `packages/source-host/src/index.ts` |
+| 播放列表缓存 | 上游原文 30s TTL、64 条，按 source+URL 跨 token 共享；命中后按当前 token 重写资源 ID | `apps/api/src/media.ts` |
+| 分片旁路缓存 | tee 流式回填不阻塞首字节，96MB/128 条/10min，键 source+URL | `apps/api/src/media.ts` |
+| MP4 moov 缓存 | ≤2MiB Range 响应，32MB/64 条/10min | `apps/api/src/media.ts` |
+| 图片缓存 | 内存 96MB + 磁盘 LRU（默认 1024MB）+ singleflight | `apps/api/src/media.ts` |
+| 媒体总超时 | 45s 含整个响应读取期；图片 30s | `apps/api/src/media.ts` |
+
+缓存安全边界：所有缓存键绑定授权链校验后的上游 URL，命中前必须先通过授权链检查；分片缓存回填在授权撤销（连接中止）时自然丢弃半截数据。实例对客户端断连会立刻取消上游请求，因此浏览器侧预取必须读完整响应体才能填入旁路缓存。
+
 ## 生命周期
 
 唯一生产装配入口是 `scripts/start-web.mjs -> scripts/runtime.mjs`，由 `pnpm start` 和 Windows 启动脚本调用。`apps/api/src/index.ts` 只构造 API，不单独创建另一套生产进程。构建通过 `pnpm build` 按依赖顺序生成运行包、QuickJS 使用的浏览器 polyfill 和前端静态产物；Vite dev 入口同样装配真实 runtime，并代理 `/api` 与 `/health`。

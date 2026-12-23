@@ -739,7 +739,11 @@ export function ReaderContent({
     const effectiveFormat = formatHint ?? reader.format;
 
     void (async () => {
-      let isHls = effectiveFormat === 'hls' || /m3u8|mpegurl/i.test(effectiveFormat ?? '');
+      const hintHls = effectiveFormat === 'hls' || /m3u8|mpegurl/i.test(effectiveFormat ?? '');
+      // format 缺失时 HEAD 探测不可避免：让 hls.js 模块加载与探测并行，砍掉探测后的串行等待
+      const moduleReady = hintHls || !effectiveFormat ? loadHls() : undefined;
+      void moduleReady?.catch(() => undefined);
+      let isHls = hintHls;
       if (!effectiveFormat) {
         const response = await fetch(source, { method: 'HEAD', credentials: 'include', signal: abort.signal });
         if (!response.ok) {
@@ -751,7 +755,7 @@ export function ReaderContent({
       }
       if (!live) return;
       if (isHls && media.canPlayType('application/vnd.apple.mpegurl') !== 'probably') {
-        const { attachHls } = await loadHls();
+        const { attachHls } = await (moduleReady ?? loadHls());
         if (!live) return;
         destroy = attachHls(media, source, (message) => mediaFailure.current(message));
       } else {
@@ -861,7 +865,7 @@ export function ReaderContent({
                 {subtitleTracks}
               </audio>
             ) : (
-              <video ref={attachMedia} controls preload="metadata" playsInline aria-label={t('作品视频播放器')} onError={onMediaError}>
+              <video ref={attachMedia} controls preload="auto" playsInline aria-label={t('作品视频播放器')} onError={onMediaError}>
                 {subtitleTracks}
               </video>
             )

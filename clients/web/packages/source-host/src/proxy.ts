@@ -1,5 +1,4 @@
 import http from 'node:http';
-import { toAbortError } from '@hentai-park/source-contract';
 import https from 'node:https';
 import tls from 'node:tls';
 import dns from 'node:dns/promises';
@@ -18,6 +17,9 @@ export function hasHttpProxy(): boolean {
 
 /** Instance deployment configuration only; never populated from plugin or API input. */
 export function configureHttpProxy(value?: string, options: { allowLocal?: boolean } = {}) {
+  // 配置变化时销毁所有池化代理连接，避免沿用旧出口的隧道
+  for (const agent of proxyAgents.values()) agent.destroy();
+  proxyAgents.clear();
   if (!value) {
     configuration = undefined;
     return;
@@ -125,16 +127,29 @@ export const sharedHttpsAgent = new https.Agent({
   maxFreeSockets: 16,
 });
 
-export function pinnedProxyAgent(
+// Pooled keep-alive agents per (proxy, target host, pinned address): one CONNECT tunnel + TLS handshake
+// serves many requests instead of paying per media segment. Tunnels are established without a per-request
+// signal so no single request's abort can poison the pool; in-flight aborts still destroy only their own
+// socket via the request's own signal handling in the caller.
+const proxyAgents = new Map<string, https.Agent>();
+
+function pooledProxyAgent(
   target: URL,
   address: { address: string; family: number } | undefined,
-  signal?: AbortSignal,
-  timeoutMs = 30000,
-): https.Agent | undefined {
-  if (!configuration) return sharedHttpsAgent;
-  const agent = new https.Agent({ keepAlive: false, maxSockets: 4 });
+  timeoutMs: number,
+): https.Agent {
+  const key = `${configuration!.url.href}|${target.hostname}:${Number(target.port || 443)}|${address?.address ?? ''}`;
+  let agent = proxyAgents.get(key);
+  if (agent) return agent;
+  agent = new https.Agent({
+    keepAlive: true,
+    keepAliveMsecs: 30000,
+    maxSockets: 16,
+    maxFreeSockets: 8,
+    scheduling: 'lifo',
+  });
   agent.createConnection = (_options, callback) => {
-    void connectPinnedTunnel(target, address, signal, timeoutMs).then(
+    void connectPinnedTunnel(target, address, undefined, timeoutMs).then(
       (socket) => {
         const secure = tls.connect({
           socket,
@@ -149,25 +164,26 @@ export function pinnedProxyAgent(
           settled = true;
           callback?.(error ?? null, secure);
         };
-        const cancel = () => {
-          const error = toAbortError(signal!);
-          secure.destroy(
-            Object.assign(
-              new HostError(error.code, error.message, error.details as Record<string, unknown> | undefined),
-              { retryable: error.retryable },
-            ),
-          );
-        };
-        signal?.addEventListener('abort', cancel, { once: true });
-        secure.once('close', () => signal?.removeEventListener('abort', cancel));
         secure.once('error', finish);
         secure.once('secureConnect', () => finish());
         secure.setTimeout(timeoutMs, () => secure.destroy(new HostError('TIMEOUT', 'instance proxy TLS timeout')));
-        if (signal?.aborted) cancel();
       },
       (error) => callback?.(error, null as unknown as tls.TLSSocket),
     );
     return undefined;
   };
+  proxyAgents.set(key, agent);
   return agent;
+}
+
+export function pinnedProxyAgent(
+  target: URL,
+  address: { address: string; family: number } | undefined,
+  signal?: AbortSignal,
+  timeoutMs = 30000,
+): https.Agent | undefined {
+  // `signal` kept in the signature for call-site compatibility; pooled tunnels must not bind to it.
+  void signal;
+  if (!configuration) return sharedHttpsAgent;
+  return pooledProxyAgent(target, address, timeoutMs);
 }

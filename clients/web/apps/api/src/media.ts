@@ -129,6 +129,15 @@ export class MediaProxy {
   private rangeCacheBytes = 0;
   private readonly rangeCacheMaxBytes = 32 * 1024 * 1024;
 
+  // HLS/MP4 分片旁路缓存（tee 流式回填）：回拖、重试与下一集预取免回源。键 = source|上游URL
+  private readonly segmentCache = new Map<string, { status: number; headers: Array<[string, string]>; bytes: Buffer; used: number; expires: number }>();
+  private segmentCacheBytes = 0;
+  private readonly segmentCacheMaxBytes = 96 * 1024 * 1024;
+
+  // 播放列表上游原文缓存：改写输出内嵌授权链资源 ID，不能缓存输出；命中后按请求方 token 重跑改写保证映射一致。
+  // 原文与 token 无关，按 source|上游URL 共享，预取与切集后的新 token 也能命中
+  private readonly playlistCache = new Map<string, { text: string; base: string; expires: number }>();
+
   // Transparent refresh lock per token
   private readonly refreshingTokens = new Map<string, Promise<boolean>>();
 
@@ -461,6 +470,16 @@ export class MediaProxy {
         this.imageCache.delete(key);
       }
     }
+    for (const key of this.segmentCache.keys()) {
+      if (key.startsWith(`${source}|`)) {
+        const entry = this.segmentCache.get(key);
+        if (entry) this.segmentCacheBytes -= entry.bytes.length;
+        this.segmentCache.delete(key);
+      }
+    }
+    for (const key of this.playlistCache.keys()) {
+      if (key.startsWith(`${source}|`)) this.playlistCache.delete(key);
+    }
   }
 
   purgeExpired() {
@@ -472,6 +491,12 @@ export class MediaProxy {
       if (entry.expires <= now) {
         this.rangeCacheBytes -= entry.bytes.length;
         this.rangeCache.delete(key);
+      }
+    }
+    for (const [key, entry] of this.segmentCache) {
+      if (entry.expires <= now) {
+        this.segmentCacheBytes -= entry.bytes.length;
+        this.segmentCache.delete(key);
       }
     }
   }
@@ -724,6 +749,28 @@ export class MediaProxy {
       }
     }
 
+    // 分片旁路缓存命中（无 Range 的完整分片）：免回源直接服务
+    const segmentKey =
+      !grant.image && !grant.attachment && !grant.playlist && !range && method === 'GET'
+        ? `${grant.source}|${canonical}`
+        : undefined;
+    if (segmentKey) {
+      const hit = this.segmentCache.get(segmentKey);
+      if (hit && hit.expires > this.now()) {
+        hit.used = this.now();
+        return {
+          status: hit.status,
+          headers: new Headers([...hit.headers, ['cache-control', 'private, no-store']]),
+          body: new ReadableStream({
+            start(controller) {
+              controller.enqueue(hit.bytes);
+              controller.close();
+            },
+          }),
+        };
+      }
+    }
+
     const init: RequestInit = {
       method: grant.image ? 'GET' : method,
       redirect: 'manual',
@@ -824,10 +871,6 @@ export class MediaProxy {
       return this.serveCachedImage({ bytes: Buffer.from(decoded.bytes), mime: decoded.mime, etag }, requestHeaders, method);
     }
 
-    const playlistBase =
-      this.fetchImpl === fetch && response.url
-        ? (await this.validate(response.url, grant.scope === 'session' || grant.image ? undefined : grant.domains)).href
-        : canonical;
     const isKnownPlaylist = this.playlists.get(token)?.has(canonical) ?? false;
     const decodedResponse =
       method === 'HEAD'
@@ -861,26 +904,49 @@ export class MediaProxy {
     }
 
     if (method !== 'HEAD' && response.ok && playlist) {
-      const reader = decodedResponse.body?.getReader();
-      const chunks: Uint8Array[] = [];
-      let size = 0;
-      if (reader) {
-        try {
-          for (;;) {
-            const next = await reader.read();
-            if (next.done) break;
-            size += next.value.length;
-            if (size > 2_000_000) throw Object.assign(new Error('playlist too large'), { statusCode: 502 });
-            chunks.push(next.value);
+      // 缓存上游原文（30 秒 TTL）：改写输出内嵌授权链资源 ID，命中后按当前 token 重跑改写保持映射一致
+      const playlistCacheKey = `${grant.source}|${canonical}`;
+      const cachedPlaylist = this.playlistCache.get(playlistCacheKey);
+      let playlistBase: string;
+      let text: string;
+      if (cachedPlaylist && cachedPlaylist.expires > this.now()) {
+        this.playlistCache.delete(playlistCacheKey);
+        this.playlistCache.set(playlistCacheKey, cachedPlaylist);
+        playlistBase = cachedPlaylist.base;
+        text = cachedPlaylist.text;
+      } else {
+        const reader = decodedResponse.body?.getReader();
+        const chunks: Uint8Array[] = [];
+        let size = 0;
+        if (reader) {
+          try {
+            for (;;) {
+              const next = await reader.read();
+              if (next.done) break;
+              size += next.value.length;
+              if (size > 2_000_000) throw Object.assign(new Error('playlist too large'), { statusCode: 502 });
+              chunks.push(next.value);
+            }
+          } finally {
+            await reader.cancel().catch(() => {});
+            reader.releaseLock();
           }
-        } finally {
-          await reader.cancel().catch(() => {});
-          reader.releaseLock();
         }
-      }
-      const text = Buffer.concat(chunks).toString('utf8');
-      if (!text.trimStart().startsWith('#EXTM3U') || text.length > 2_000_000) {
-        throw Object.assign(new Error('playlist too large'), { statusCode: 502 });
+        text = Buffer.concat(chunks).toString('utf8');
+        if (!text.trimStart().startsWith('#EXTM3U') || text.length > 2_000_000) {
+          throw Object.assign(new Error('playlist too large'), { statusCode: 502 });
+        }
+        playlistBase =
+          this.fetchImpl === fetch && response.url
+            ? (await this.validate(response.url, grant.scope === 'session' || grant.image ? undefined : grant.domains))
+                .href
+            : canonical;
+        this.playlistCache.set(playlistCacheKey, { text, base: playlistBase, expires: this.now() + 30_000 });
+        while (this.playlistCache.size > 64) {
+          const oldest = this.playlistCache.keys().next().value;
+          if (!oldest) break;
+          this.playlistCache.delete(oldest);
+        }
       }
       const ids = this.resourceIds.get(token)!;
       const reverse = this.urlToResourceId.get(token)!;
@@ -1005,6 +1071,57 @@ export class MediaProxy {
       };
     }
 
+    // 分片旁路缓存回填：tee 上游流，客户端分支原速转发（不增加首字节延迟），后台分支聚合成缓存
+    if (segmentKey && decodedResponse.body && response.status === 200) {
+      const [client, cacheBranch] = decodedResponse.body.tee();
+      void this.fillSegmentCache(segmentKey, cacheBranch, type);
+      return { status: response.status, headers: outHeaders, body: client };
+    }
+
     return { status: response.status, headers: outHeaders, body: decodedResponse.body };
+  }
+
+  private async fillSegmentCache(key: string, stream: ReadableStream<Uint8Array>, contentType: string): Promise<void> {
+    const reader = stream.getReader();
+    const chunks: Buffer[] = [];
+    try {
+      let size = 0;
+      for (;;) {
+        const next = await reader.read();
+        if (next.done) break;
+        size += next.value.length;
+        if (size > 16 * 1024 * 1024) return;
+        chunks.push(Buffer.from(next.value));
+      }
+    } catch {
+      return; // 上游中断或授权撤销：不缓存半截分片
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+    const bytes = Buffer.concat(chunks);
+    if (!bytes.length) return;
+    const existing = this.segmentCache.get(key);
+    if (existing) {
+      this.segmentCacheBytes -= existing.bytes.length;
+      this.segmentCache.delete(key);
+    }
+    while (
+      this.segmentCache.size > 0 &&
+      (this.segmentCacheBytes + bytes.length > this.segmentCacheMaxBytes || this.segmentCache.size >= 128)
+    ) {
+      const oldest = this.segmentCache.keys().next().value;
+      if (!oldest) break;
+      const prev = this.segmentCache.get(oldest);
+      if (prev) this.segmentCacheBytes -= prev.bytes.length;
+      this.segmentCache.delete(oldest);
+    }
+    this.segmentCache.set(key, {
+      status: 200,
+      headers: [['content-type', contentType]],
+      bytes,
+      used: this.now(),
+      expires: this.now() + 600_000,
+    });
+    this.segmentCacheBytes += bytes.length;
   }
 }
