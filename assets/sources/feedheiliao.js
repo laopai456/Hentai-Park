@@ -1,7 +1,7 @@
 /* 由 tools/build_feed_sources.mjs 生成；请修改模板与站点配置。 */
 (function () {
   'use strict';
-  const SITE = {"key":"feedheiliao","name":"黑料网","names":{"zh-Hant":"黑料網","en":"Heiliao","ja":"黒料網","ko":"헤이랴오","es":"Heiliao","ru":"Heiliao","ar":"Heiliao"},"homepage":"https://155.fun","home":"https://heiliao.com","domain":"heiliao.com","archive":true,"release":"https://www.heiliao88.com/","releaseSelector":"a.line-long[href]","hostPattern":"^(?:www\\.)?heiliao[0-9]*\\.com$","linkPattern":"(?:www\\.)?heiliao[0-9]*\\.com"};
+  const SITE = {"key":"feedheiliao","name":"黑料网","names":{"zh-Hant":"黑料網","en":"Heiliao","ja":"黒料網","ko":"헤이랴오","es":"Heiliao","ru":"Heiliao","ar":"Heiliao"},"homepage":"https://155.fun","home":"https://heiliao.com","domain":"heiliao.com","archive":true,"release":"https://www.heiliao88.com/","releaseSelector":".tz-lines a.tz-line[href], a.line-long[href]","hostPattern":"^(?:www\\.)?heiliao[0-9]*\\.com$","linkPattern":"(?:www\\.)?heiliao[0-9]*\\.com"};
   const catalogCache = new Map();
   const option = (key, label) => ({key, label, type: 'multi', default: [], dynamic: true, values: []});
   const text = node => Park.html.text(node);
@@ -45,6 +45,12 @@
     try {
       if (!value) return '';
       const url = new URL(String(value || ''), base);
+      if (SITE.archive && url.origin === SITE.home && base !== SITE.home && !url.username && !url.password) {
+        const line = new URL(base);
+        if (line.protocol === 'https:' && !line.port && new RegExp(SITE.hostPattern).test(line.hostname)) {
+          url.hostname = line.hostname;
+        }
+      }
       return Park.url.parse(url.href, base, [url.hostname])?.href || '';
     } catch (_) { return ''; }
   }
@@ -52,6 +58,13 @@
     const id = String(value || '');
     if (!/^[1-9]\d{0,14}$/.test(id)) throw Park.error('NOT_FOUND', '内容不存在');
     return id;
+  }
+  function validTagPath(pathname) {
+    if (typeof pathname !== 'string' || !/^\/tag\/[^/]+\/$/.test(pathname)) return false;
+    try {
+      const name = decodeURIComponent(pathname.slice(5, -1));
+      return !!name && name.length <= 200 && !/[\/\\\x00-\x1f\x7f]/.test(name);
+    } catch (_) { return false; }
   }
   const articlePath = id => '/archives/' + id + '/';
   function pageValue(value) {
@@ -167,7 +180,7 @@
     return {root, blocks, videos};
   }
   Park.register({
-    key: SITE.key, name: SITE.name, version: '0.0.11', minAppVersion: '0.13.6',
+    key: SITE.key, name: SITE.name, version: '0.0.14', minAppVersion: '0.13.6',
     type: 'article', category: 'feed', color: '#488A7B', language: 'zh',
     description: '吃瓜图文，支持分类、标签、搜索与视频',
     i18n: {
@@ -231,7 +244,7 @@
       }
       return this.catalog(request.filter, request.filter === 'tag' ? pageValue(request.values.tagPage) : 1);
     },
-    cards(doc, page) {
+    cards(doc, page, search = false) {
       const items = [], seen = new Set(), base = doc.__feedOrigin;
       if (SITE.archive) {
         for (const card of doc.querySelectorAll('.video-item, a.result-item[href*="/archives/"]')) {
@@ -242,8 +255,14 @@
           seen.add(id);
           items.push({id, title, cover: image(card.querySelector('img'), base), mediaKind: 'article'});
         }
-        if (!items.length && !doc.querySelector('.pagination, .tag-main-list, .video-list')) throw Park.error('PARSE', '加载失败');
-        return {items, page, hasNext: !!doc.querySelector('link[rel="next"], .pagination a.next')};
+        // 有结果时页面也带有空状态模板。存在服务端结果区或卡片时仍须成功解析。
+        if (search && !items.length && !doc.querySelector('.search-ssr, .result-item, .video-item') &&
+            doc.querySelector('.search-result-page .result-nodata, .search-empty, .empty-result')) {
+          return {items, page, hasNext: false};
+        }
+        if (!items.length && !doc.querySelector('.pagination, .tag-main-list, .video-list') &&
+            !(search && doc.querySelector('a.category-nav__link'))) throw Park.error('PARSE', '加载失败');
+        return {items, page, hasNext: !!doc.querySelector('link[rel="next"], .pagination a.next, a[rel="next"]')};
       }
       for (const card of doc.querySelectorAll('article .post-card')) {
         const article = card.closest('article');
@@ -304,19 +323,8 @@
       const value = String(keyword || '').trim();
       if (!value || value.length > 200) throw Park.error('CONFIG', '访问受限');
       if (SITE.archive) {
-        const {response: res, origin} = await resolver.request(this, '/index/search_article', {
-          method: 'POST', form: {word: value, page, oauth_type: 'web'}, readOnly: true, allowDomainRetry: true,
-          headers: {'X-Requested-With': 'XMLHttpRequest'},
-        });
-        this.http.ensureOk(res);
-        const body = res.json(), data = body?.data;
-        if (body?.code !== 0 || !Array.isArray(data?.list)) throw Park.error('PARSE', '加载失败');
-        const items = [];
-        for (const row of data.list) {
-          if (!row || Number(row.is_ad) === 1 || !/^[1-9]\d{0,14}$/.test(String(row.id)) || !row.title) continue;
-          items.push({id: String(row.id), title: String(row.title), cover: imageUrl(row.thumb, origin), mediaKind: 'article'});
-        }
-        return {items, page, hasNext: page < Number(data.total_page || 0)};
+        const path = '/search/' + encodeURIComponent(value) + '/' + (page === 1 ? '' : 'page/' + page + '/');
+        return this.cards(await this.document(path), page, true);
       }
       const path = '/search/' + encodeURIComponent(value) + '/' + (page === 1 ? '' : page + '/');
       return this.cards(await this.document(path), page);
@@ -329,13 +337,22 @@
       const {root, blocks: content} = articleBody(doc);
       if (!title || !content.length) throw Park.error('PARSE', '加载失败');
       const tagLinks = [];
-      for (const node of root.querySelectorAll('.tags a[href*="/tag/"]')) {
+      const nodes = SITE.articleTags
+        ? doc.querySelectorAll('.tags a[href*="/tag/"], .article-tag-list a[href], .keywords a[href], article a[rel=tag][href]')
+        : root.querySelectorAll('.tags a[href*="/tag/"]');
+      const seenPaths = new Set(), seenNames = new Set();
+      for (const node of nodes) {
+        const href = node.getAttribute('href'), name = text(node);
+        if (!href || !name || name.length > 256 || /[\x00-\x1f\x7f]/.test(name)) continue;
         try {
-          const tag = new URL(node.getAttribute('href'), base), name = text(node);
-          if (tag.origin === base && /^\/tag\/[^/]+\/$/.test(tag.pathname) && name &&
-              !tagLinks.some(item => item.url.endsWith(tag.pathname))) {
-            tagLinks.push({name, url: SITE.home + tag.pathname});
-          }
+          const tag = new URL(href, base);
+          if (tag.protocol !== 'https:' || tag.origin !== base || tag.username || tag.password ||
+              tag.port || tag.search || tag.hash || !validTagPath(tag.pathname)) continue;
+          const nameKey = name.toLowerCase();
+          if (seenPaths.has(tag.pathname) || seenNames.has(nameKey)) continue;
+          seenPaths.add(tag.pathname);
+          seenNames.add(nameKey);
+          tagLinks.push({name, url: SITE.home + tag.pathname});
         } catch (_) { /* Ignore malformed tag links. */ }
       }
       const standardCover = imageUrl(doc.querySelector('meta[itemprop="image"]')?.getAttribute('content'), base);
@@ -348,7 +365,7 @@
     async searchLink(value, {page = 1} = {}) {
       page = pageValue(page);
       const parsed = Park.url.parse(value, SITE.home, [SITE.domain]);
-      if (!parsed || parsed.search || !/^\/tag\/[^/]+\/$/.test(parsed.pathname)) throw Park.error('CONFIG', '访问受限');
+      if (!parsed || parsed.search || String(value).includes('#') || !validTagPath(parsed.pathname)) throw Park.error('CONFIG', '访问受限');
       const path = parsed.pathname + (page === 1 ? '' : (SITE.archive ? 'page/' : '') + page + '/');
       return this.cards(await this.document(path), page);
     },

@@ -36,7 +36,7 @@ Park.register({
       '录播请求失败': 'فشل طلب التسجيل', '录播数据无效': 'بيانات التسجيل غير صالحة', '录播不存在': 'التسجيل غير موجود',
     },
   },
-  key: 'koreanbj_recording', name: 'KoreanBJ.club 录播', version: '0.0.9', minAppVersion: '0.13.6', type: 'video', category: 'recording',
+  key: 'koreanbj_recording', name: 'KoreanBJ.club 录播', version: '0.0.11', minAppVersion: '0.13.6', type: 'video', category: 'recording',
   color: '#8d2738', description: '韩国主播录播，支持热门、分页、搜索与原生播放', language: 'ko',
   homepage: 'https://ww1.koreanbj.club/', domains: ['koreanbj.club'],
   network: {mode: 'auto', vpnHint: true},
@@ -64,9 +64,7 @@ Park.register({
     } catch (_) { return null; }
   },
   async text(path) {
-    const response = await this.http.get(this.BASE + path, {timeout: 20000, headers: {
-      'User-Agent': 'Mozilla/5.0', Referer: this.BASE + '/',
-    }});
+    const response = await this.http.get(this.BASE + path, {timeout: 20000, document: true});
     if (!response.ok) throw Park.error('HTTP', '录播请求失败', {status: response.status});
     if (!response.body || response.body.length > 4 * 1024 * 1024) throw Park.error('PARSE', '录播数据无效');
     return response.body;
@@ -101,6 +99,11 @@ Park.register({
     const items = [...doc.querySelectorAll('article.loop-video')].map(article => this.card(article)).filter(Boolean);
     const sitePage = doc.querySelector('#searchform, .videos-list, article.loop-video') &&
       /korean\s*bj/i.test(String(doc.querySelector('title')?.textContent || ''));
+    // WordPress 的空搜索页也会带有推荐卡片，不能把推荐当成搜索结果。
+    if (sitePage && path.startsWith('/?s=') && doc.querySelector('#searchform') &&
+        doc.querySelector('body.search-no-results, .no-results') &&
+        /nothing found/i.test(Park.html.text(doc.querySelector('.no-results') || doc.querySelector('body'))))
+      return {items: [], page, hasNext: false};
     if (!sitePage || (!items.length && page === 1)) throw Park.error('PARSE', '录播数据无效');
     const hasNext = !!doc.querySelector('link[rel="next"], .pagination a.next, a.next.page-numbers');
     return {items, page, hasNext: hasNext && items.length > 0};
