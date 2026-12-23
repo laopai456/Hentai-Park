@@ -778,8 +778,9 @@ export class MediaProxy {
     const init: RequestInit = {
       method: grant.image ? 'GET' : method,
       redirect: 'manual',
+      // 150s 只是兜底（此前 45s 会误杀慢源大分片）；真正的卡死检测是 source-host 的 30s socket 空闲超时
       signal: AbortSignal.any([
-        AbortSignal.timeout(45_000),
+        AbortSignal.timeout(150_000),
         ...(signal ? [signal] : []),
         ...(this.controllers.has(token) ? [this.controllers.get(token)!.signal] : []),
       ]),

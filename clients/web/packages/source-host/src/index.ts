@@ -24,7 +24,7 @@ import {
 } from '@hentai-park/source-contract';
 import { chatRequest, connectChat, validateChatUrl, type ChatConnection, type ChatEvent } from './chat-network.js';
 import { challengePage, firewallPage, responseChallenge } from './challenge.js';
-import { unwrapHlsResource } from './hls-envelope.js';
+import { createHlsResourceUnwrapStream, unwrapHlsResource } from './hls-envelope.js';
 import { decodeImage } from './image.js';
 import { validatePrivateState, validateSourceSettings, type PrivateStateOptions } from './private-state.js';
 import { siteRequestHeaders, importCookieHeader } from './private-state.js';
@@ -52,6 +52,7 @@ export {
   requestPinnedStream,
   responseChallenge,
   unwrapHlsResource,
+  createHlsResourceUnwrapStream,
   validateChatUrl,
   validatePrivateState,
   validateSourceSettings,

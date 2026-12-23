@@ -77,7 +77,7 @@ Web 插件宿主支持feed分类、videos与webVideo并存、独立album及当�
 ### 请求分型（media.ts fetchContent 自上而下的分支）
 
 1. **inline 直出**：字幕 VTT、内联图片、Inline HLS 清单与密钥。
-2. **附件**（`AlbumResources`，album-resource.ts）：磁盘缓存预算 1GB、单文件 ≤512MB，key=sha256(源+纪元+cacheKey+size)；下载经 singleflight+串行队列，128KiB 分块向插件取 base64，`.part` 临时文件 fsync 后原子改名；文件超过预算时不落盘，改按 128KiB 对齐块流式直读。
+2. **附件**（`AlbumResources`，album-resource.ts）：磁盘缓存预算 1GB、单文件 ≤512MB，key=sha256(源+纪元+cacheKey+size)；下载经 singleflight+串行队列，128KiB 分块向插件取 base64，`.part` 临时文件 fsync 后原子改名；预算内**未命中时立即按需流式起播（128KiB 对齐块直读）并同时后台落盘**，落盘由会话/源撤销信号中止；文件超过预算时纯流式直读不落盘。
 3. **图片**：singleflight 去重 → 内存 LRU（96MB/256 条/1h，单图 >6MB 不进内存）→ 磁盘 LRU（`cache/images`，设置默认 1024MB）→ `decodeImage` 解密；并发槽全局默认 12（设置 2-24）+ 单主机 `max(4, N/2)`。
 4. **MP4 moov 缓存**：Range GET 且响应 ≤2MiB 才缓存（32MB/64 条/10min）。
 5. **分片缓存命中**：无 Range 的完整 GET，键=源+上游 URL。
@@ -85,7 +85,7 @@ Web 插件宿主支持feed分类、videos与webVideo并存、独立album及当�
 7. **3xx 一律 502**（重定向已在 source-host 内手动跟随并做跨域校验）；401/403/410 走透明刷新一次。
 8. **清单**：`playlistCache` 存上游原文（30s TTL、64 条、键=源+URL，跨 token 共享）；命中后按当前 token 重跑改写（改写输出内嵌资源 ID，绝不能缓存输出）；未命中读流（≤2MB，须 `#EXTM3U` 开头）。
 9. **分片 tee 回填**：200 且无 Range 时 `body.tee()`——客户端分支原速转发不拖首字节，后台分支聚合成缓存（单条 16MB 上限，中断/撤销丢弃半截）。
-10. **信封嗅探**（hls-resource.ts `unwrapMediaResponse`）：读 192 字节前缀；PNG 魔数=加密信封，整段缓冲上限 64MiB 后解密并按字节特征重设类型（TS/fMP4/ADTS）；普通流 pull-through 转发，已知分片纠正 text/html 误标。
+10. **信封嗅探**（hls-resource.ts `unwrapMediaResponse`）：读 192 字节前缀；PNG 魔数=加密信封，交给 `createHlsResourceUnwrapStream`（source-host hls-envelope.ts）**流式解包**——块头边收边解析、找到 roUd 即流式 inflate（上限 64MiB/maxBytes），首个解出块嗅探类型（TS/fMP4/ADTS）后即出首字节；普通流 pull-through 转发，已知分片纠正 text/html 误标。
 
 ### 出口与连接（proxy.ts）
 
@@ -117,15 +117,16 @@ Web 插件宿主支持feed分类、videos与webVideo并存、独立album及当�
 | 分片旁路缓存 | tee 回填，96MB/128 条/10min，单条 16MB，键=源+URL | `apps/api/src/media.ts` |
 | MP4 moov 缓存 | Range ≤2MiB，32MB/64 条/10min | `apps/api/src/media.ts` |
 | 图片缓存与并发 | 内存 96MB/256 条/1h + 磁盘默认 1024MB + singleflight；并发全局默认 12（2-24）、单主机 max(4, N/2) | `apps/api/src/media.ts`、`index.ts` |
-| 附件下载 | 预算 1GB、单文件 ≤512MB、128KiB 分块串行、超预算走流式直读 | `apps/api/src/album-resource.ts` |
-| 媒体总超时 | 45s 含整个响应读取期；图片 30s；provider 流 90s/8MB | `apps/api/src/media.ts`、`source-host/src/stream.ts` |
+| 附件下载 | 预算 1GB、单文件 ≤512MB、128KiB 分块；未命中先流式起播+后台落盘，超预算纯流式 | `apps/api/src/album-resource.ts` |
+| 信封解包 | 流式（`createHlsResourceUnwrapStream`），块 ≤64MiB、输出 ≤maxBytes | `packages/source-host/src/hls-envelope.ts` |
+| 媒体总超时 | 150s 兜底（卡死由 30s socket 空闲检测）；图片 30s；provider 流 90s/8MB | `apps/api/src/media.ts`、`source-host/src/stream.ts` |
 | Inline HLS 约束 | manifest ≤2MB、密钥 ≤32 个×16 字节；候选 ≤100/变体 ≤1000 | `apps/api/src/media.ts`、`media-options.ts` |
 
 ### 安全边界与已知慢点
 
 安全边界：所有缓存键绑定授权链校验后的上游 URL，命中前必须先通过授权链检查；分片缓存回填在授权撤销（连接中止）时自然丢弃半截数据；上游 URL 与内联密钥不进入普通实体和日志，子资源 URL 只含不透明 ID；重定向在 source-host 手动跟随并做域名校验；媒体路径不带 Cookie jar（凭据由插件经 mediaContext/授权链供给）。
 
-已知慢点（第二批候选，动之前先测）：PNG 信封分片仍整段缓冲才出首字节；预算内附件仍需整文件下载完才开播；45s 绝对超时把慢源大分片误杀；分片在实例侧没有并发槽与优先级（图片有）。
+已知慢点（12-23 提速二批后剩余）：首片冷读 TTFB ~430ms 为出口链路往返（物理距离，应用层不可治，已实测吞吐余量 >12×、带宽非瓶颈）；分片在实例侧没有并发槽与优先级（图片有）——实测 hls.js 自身并发低、余量充足，暂缓。
 
 ## 生命周期
 
