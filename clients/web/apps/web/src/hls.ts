@@ -51,6 +51,11 @@ export function attachHls(media: HTMLMediaElement, source: string, onError: (mes
     const detail = [status !== undefined ? 'HTTP ' + String(status) : '', server].filter(Boolean).join(' · ');
     onError(t("HLS播放失败：") + data.details + (detail ? `（${detail}）` : '') + t("，可重取授权后重试。"));
   });
+  /* 清单解析即知分辨率：元数据解出前先把画面比例递给播放器摆框（竖屏剧播放前不再横 16:9）。 */
+  player.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
+    const level = (data.levels as Array<{width?:number;height?:number}>).find((item) => item.width && item.height);
+    if (level) media.dispatchEvent(new CustomEvent('hp:media-ratio', { detail: level.width! / level.height! }));
+  });
   player.attachMedia(media); player.loadSource(source);
   return () => player.destroy();
 }

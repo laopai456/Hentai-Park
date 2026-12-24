@@ -791,6 +791,7 @@ export function ReaderContent({
         {controlNotice}
         <MediaSurface
           audio={audio}
+          ratioKey={audio ? undefined : reader.source + '/' + reader.workId}
           title={reader.workTitle || reader.title}
           subtitle={reader.title}
           episode={episodeLabel}
