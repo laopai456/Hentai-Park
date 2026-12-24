@@ -180,23 +180,25 @@
     return {root, blocks, videos};
   }
   Park.register({
-    key: SITE.key, name: SITE.name, version: '0.0.14', minAppVersion: '0.13.6',
+    key: SITE.key, name: SITE.name, version: '0.0.15', minAppVersion: '0.13.6',
     type: 'article', category: 'feed', color: '#488A7B', language: 'zh',
     description: '吃瓜图文，支持分类、标签、搜索与视频',
     i18n: {
-      'zh-Hant': {[SITE.name]: SITE.names['zh-Hant'],'吃瓜图文，支持分类、标签、搜索与视频':'吃瓜圖文，支援分類、標籤、搜尋與影片'},
-      ja: {[SITE.name]: SITE.names['ja'],'吃瓜图文，支持分类、标签、搜索与视频':'画像付き記事。カテゴリ、タグ、検索、動画に対応'},
-      ko: {[SITE.name]: SITE.names['ko'],'吃瓜图文，支持分类、标签、搜索与视频':'이미지 기사, 분류, 태그, 검색 및 동영상 지원'},
-      en: {[SITE.name]: SITE.names['en'],'吃瓜图文，支持分类、标签、搜索与视频':'Gossip articles with images, categories, tags, search and video'},
-      es: {[SITE.name]: SITE.names['es'],'吃瓜图文，支持分类、标签、搜索与视频':'Artículos con imágenes, categorías, etiquetas, búsqueda y vídeo'},
-      ru: {[SITE.name]: SITE.names['ru'],'吃瓜图文，支持分类、标签、搜索与视频':'Статьи с изображениями, категориями, тегами, поиском и видео'},
-      ar: {[SITE.name]: SITE.names['ar'],'吃瓜图文，支持分类、标签、搜索与视频':'مقالات مصورة مع تصنيفات ووسوم وبحث وفيديو'},
+      'zh-Hant': {[SITE.name]: SITE.names['zh-Hant'],'吃瓜图文，支持分类、标签、搜索与视频':'吃瓜圖文，支援分類、標籤、搜尋與影片','正文图片':'正文圖片'},
+      ja: {[SITE.name]: SITE.names['ja'],'吃瓜图文，支持分类、标签、搜索与视频':'画像付き記事。カテゴリ、タグ、検索、動画に対応','正文图片':'本文の画像'},
+      ko: {[SITE.name]: SITE.names['ko'],'吃瓜图文，支持分类、标签、搜索与视频':'이미지 기사, 분류, 태그, 검색 및 동영상 지원','正文图片':'본문 이미지'},
+      en: {[SITE.name]: SITE.names['en'],'吃瓜图文，支持分类、标签、搜索与视频':'Gossip articles with images, categories, tags, search and video','正文图片':'Body images'},
+      es: {[SITE.name]: SITE.names['es'],'吃瓜图文，支持分类、标签、搜索与视频':'Artículos con imágenes, categorías, etiquetas, búsqueda y vídeo','正文图片':'Imágenes del artículo'},
+      ru: {[SITE.name]: SITE.names['ru'],'吃瓜图文，支持分类、标签、搜索与视频':'Статьи с изображениями, категориями, тегами, поиском и видео','正文图片':'Изображения статьи'},
+      ar: {[SITE.name]: SITE.names['ar'],'吃瓜图文，支持分类、标签、搜索与视频':'مقالات مصورة مع تصنيفات ووسوم وبحث وفيديو','正文图片':'صور المقال'},
     },
     homepage: SITE.homepage || SITE.home, domains: [SITE.domain], network: {mode: 'native', vpnHint: true},
     imageDecrypt: {type: 'aes-cbc', key: 'f5d965df75336270', iv: '97b60394abc2fbe1'},
     media: {mode: 'native', scope: 'session', origin: SITE.home},
     linkPatterns: [SITE.linkPattern + '/archives/([1-9]\\d{0,14})(?:\\.html|/)(?:[?#]|$)'],
     idPattern: '^([1-9]\\d{0,14})$',
+    // 正文图片开关：站点配置 bodyImages:false（黑料）时默认关闭，正文只保留文字与视频入口，封面不受影响
+    settings: [{key: 'bodyImages', label: '正文图片', type: 'switch', default: SITE.bodyImages !== false}],
     defaultFeed: 'recommend',
     feeds: [
       {key: 'recommend', label: '推荐'},
@@ -336,6 +338,8 @@
         : text(doc.querySelector('h1.post-title')) || String(doc.querySelector('article.post meta[itemprop="headline"]')?.getAttribute('content') || '').trim();
       const {root, blocks: content} = articleBody(doc);
       if (!title || !content.length) throw Park.error('PARSE', '加载失败');
+      // 正文图片可按站点设置整块省略（不返回授权块就不会产生任何加载）；封面与封面图取自完整正文，不受开关影响。
+      const blocks = this.config.bodyImages === false ? content.filter(block => block.type !== 'image') : content;
       const tagLinks = [];
       const nodes = SITE.articleTags
         ? doc.querySelectorAll('.tags a[href*="/tag/"], .article-tag-list a[href], .keywords a[href], article a[rel=tag][href]')
@@ -357,7 +361,7 @@
       }
       const standardCover = imageUrl(doc.querySelector('meta[itemprop="image"]')?.getAttribute('content'), base);
       const bodyCover = content.find(block => block.type === 'image')?.url || '';
-      return {id, title, url: base + path, blocks: content, tags: tagLinks.map(tag => tag.name), tagLinks, mediaKind: 'article',
+      return {id, title, url: base + path, blocks, tags: tagLinks.map(tag => tag.name), tagLinks, mediaKind: 'article',
         uploaded: doc.querySelector('meta[itemprop="datePublished"]')?.getAttribute('content') || '',
         cover: standardCover || bodyCover,
         coverImages: content.filter(block => block.type === 'image').map(block => block.url).slice(0, 6)};

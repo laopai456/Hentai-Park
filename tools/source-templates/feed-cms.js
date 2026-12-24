@@ -45,6 +45,12 @@
     try {
       if (!value) return '';
       const url = new URL(String(value || ''), base);
+      if (SITE.archive && url.origin === SITE.home && base !== SITE.home && !url.username && !url.password) {
+        const line = new URL(base);
+        if (line.protocol === 'https:' && !line.port && new RegExp(SITE.hostPattern).test(line.hostname)) {
+          url.hostname = line.hostname;
+        }
+      }
       return Park.url.parse(url.href, base, [url.hostname])?.href || '';
     } catch (_) { return ''; }
   }
@@ -52,6 +58,13 @@
     const id = String(value || '');
     if (!/^[1-9]\d{0,14}$/.test(id)) throw Park.error('NOT_FOUND', '内容不存在');
     return id;
+  }
+  function validTagPath(pathname) {
+    if (typeof pathname !== 'string' || !/^\/tag\/[^/]+\/$/.test(pathname)) return false;
+    try {
+      const name = decodeURIComponent(pathname.slice(5, -1));
+      return !!name && name.length <= 200 && !/[\/\\\x00-\x1f\x7f]/.test(name);
+    } catch (_) { return false; }
   }
   const articlePath = id => '/archives/' + id + '/';
   function pageValue(value) {
@@ -167,23 +180,25 @@
     return {root, blocks, videos};
   }
   Park.register({
-    key: SITE.key, name: SITE.name, version: '0.0.11', minAppVersion: '0.13.6',
+    key: SITE.key, name: SITE.name, version: '0.0.15', minAppVersion: '0.13.6',
     type: 'article', category: 'feed', color: '#488A7B', language: 'zh',
     description: '吃瓜图文，支持分类、标签、搜索与视频',
     i18n: {
-      'zh-Hant': {[SITE.name]: SITE.names['zh-Hant'],'吃瓜图文，支持分类、标签、搜索与视频':'吃瓜圖文，支援分類、標籤、搜尋與影片'},
-      ja: {[SITE.name]: SITE.names['ja'],'吃瓜图文，支持分类、标签、搜索与视频':'画像付き記事。カテゴリ、タグ、検索、動画に対応'},
-      ko: {[SITE.name]: SITE.names['ko'],'吃瓜图文，支持分类、标签、搜索与视频':'이미지 기사, 분류, 태그, 검색 및 동영상 지원'},
-      en: {[SITE.name]: SITE.names['en'],'吃瓜图文，支持分类、标签、搜索与视频':'Gossip articles with images, categories, tags, search and video'},
-      es: {[SITE.name]: SITE.names['es'],'吃瓜图文，支持分类、标签、搜索与视频':'Artículos con imágenes, categorías, etiquetas, búsqueda y vídeo'},
-      ru: {[SITE.name]: SITE.names['ru'],'吃瓜图文，支持分类、标签、搜索与视频':'Статьи с изображениями, категориями, тегами, поиском и видео'},
-      ar: {[SITE.name]: SITE.names['ar'],'吃瓜图文，支持分类、标签、搜索与视频':'مقالات مصورة مع تصنيفات ووسوم وبحث وفيديو'},
+      'zh-Hant': {[SITE.name]: SITE.names['zh-Hant'],'吃瓜图文，支持分类、标签、搜索与视频':'吃瓜圖文，支援分類、標籤、搜尋與影片','正文图片':'正文圖片'},
+      ja: {[SITE.name]: SITE.names['ja'],'吃瓜图文，支持分类、标签、搜索与视频':'画像付き記事。カテゴリ、タグ、検索、動画に対応','正文图片':'本文の画像'},
+      ko: {[SITE.name]: SITE.names['ko'],'吃瓜图文，支持分类、标签、搜索与视频':'이미지 기사, 분류, 태그, 검색 및 동영상 지원','正文图片':'본문 이미지'},
+      en: {[SITE.name]: SITE.names['en'],'吃瓜图文，支持分类、标签、搜索与视频':'Gossip articles with images, categories, tags, search and video','正文图片':'Body images'},
+      es: {[SITE.name]: SITE.names['es'],'吃瓜图文，支持分类、标签、搜索与视频':'Artículos con imágenes, categorías, etiquetas, búsqueda y vídeo','正文图片':'Imágenes del artículo'},
+      ru: {[SITE.name]: SITE.names['ru'],'吃瓜图文，支持分类、标签、搜索与视频':'Статьи с изображениями, категориями, тегами, поиском и видео','正文图片':'Изображения статьи'},
+      ar: {[SITE.name]: SITE.names['ar'],'吃瓜图文，支持分类、标签、搜索与视频':'مقالات مصورة مع تصنيفات ووسوم وبحث وفيديو','正文图片':'صور المقال'},
     },
     homepage: SITE.homepage || SITE.home, domains: [SITE.domain], network: {mode: 'native', vpnHint: true},
     imageDecrypt: {type: 'aes-cbc', key: 'f5d965df75336270', iv: '97b60394abc2fbe1'},
     media: {mode: 'native', scope: 'session', origin: SITE.home},
     linkPatterns: [SITE.linkPattern + '/archives/([1-9]\\d{0,14})(?:\\.html|/)(?:[?#]|$)'],
     idPattern: '^([1-9]\\d{0,14})$',
+    // 正文图片开关：站点配置 bodyImages:false（黑料）时默认关闭，正文只保留文字与视频入口，封面不受影响
+    settings: [{key: 'bodyImages', label: '正文图片', type: 'switch', default: SITE.bodyImages !== false}],
     defaultFeed: 'recommend',
     feeds: [
       {key: 'recommend', label: '推荐'},
@@ -231,7 +246,7 @@
       }
       return this.catalog(request.filter, request.filter === 'tag' ? pageValue(request.values.tagPage) : 1);
     },
-    cards(doc, page) {
+    cards(doc, page, search = false) {
       const items = [], seen = new Set(), base = doc.__feedOrigin;
       if (SITE.archive) {
         for (const card of doc.querySelectorAll('.video-item, a.result-item[href*="/archives/"]')) {
@@ -242,8 +257,14 @@
           seen.add(id);
           items.push({id, title, cover: image(card.querySelector('img'), base), mediaKind: 'article'});
         }
-        if (!items.length && !doc.querySelector('.pagination, .tag-main-list, .video-list')) throw Park.error('PARSE', '加载失败');
-        return {items, page, hasNext: !!doc.querySelector('link[rel="next"], .pagination a.next')};
+        // 有结果时页面也带有空状态模板。存在服务端结果区或卡片时仍须成功解析。
+        if (search && !items.length && !doc.querySelector('.search-ssr, .result-item, .video-item') &&
+            doc.querySelector('.search-result-page .result-nodata, .search-empty, .empty-result')) {
+          return {items, page, hasNext: false};
+        }
+        if (!items.length && !doc.querySelector('.pagination, .tag-main-list, .video-list') &&
+            !(search && doc.querySelector('a.category-nav__link'))) throw Park.error('PARSE', '加载失败');
+        return {items, page, hasNext: !!doc.querySelector('link[rel="next"], .pagination a.next, a[rel="next"]')};
       }
       for (const card of doc.querySelectorAll('article .post-card')) {
         const article = card.closest('article');
@@ -304,19 +325,8 @@
       const value = String(keyword || '').trim();
       if (!value || value.length > 200) throw Park.error('CONFIG', '访问受限');
       if (SITE.archive) {
-        const {response: res, origin} = await resolver.request(this, '/index/search_article', {
-          method: 'POST', form: {word: value, page, oauth_type: 'web'}, readOnly: true, allowDomainRetry: true,
-          headers: {'X-Requested-With': 'XMLHttpRequest'},
-        });
-        this.http.ensureOk(res);
-        const body = res.json(), data = body?.data;
-        if (body?.code !== 0 || !Array.isArray(data?.list)) throw Park.error('PARSE', '加载失败');
-        const items = [];
-        for (const row of data.list) {
-          if (!row || Number(row.is_ad) === 1 || !/^[1-9]\d{0,14}$/.test(String(row.id)) || !row.title) continue;
-          items.push({id: String(row.id), title: String(row.title), cover: imageUrl(row.thumb, origin), mediaKind: 'article'});
-        }
-        return {items, page, hasNext: page < Number(data.total_page || 0)};
+        const path = '/search/' + encodeURIComponent(value) + '/' + (page === 1 ? '' : 'page/' + page + '/');
+        return this.cards(await this.document(path), page, true);
       }
       const path = '/search/' + encodeURIComponent(value) + '/' + (page === 1 ? '' : page + '/');
       return this.cards(await this.document(path), page);
@@ -328,19 +338,30 @@
         : text(doc.querySelector('h1.post-title')) || String(doc.querySelector('article.post meta[itemprop="headline"]')?.getAttribute('content') || '').trim();
       const {root, blocks: content} = articleBody(doc);
       if (!title || !content.length) throw Park.error('PARSE', '加载失败');
+      // 正文图片可按站点设置整块省略（不返回授权块就不会产生任何加载）；封面与封面图取自完整正文，不受开关影响。
+      const blocks = this.config.bodyImages === false ? content.filter(block => block.type !== 'image') : content;
       const tagLinks = [];
-      for (const node of root.querySelectorAll('.tags a[href*="/tag/"]')) {
+      const nodes = SITE.articleTags
+        ? doc.querySelectorAll('.tags a[href*="/tag/"], .article-tag-list a[href], .keywords a[href], article a[rel=tag][href]')
+        : root.querySelectorAll('.tags a[href*="/tag/"]');
+      const seenPaths = new Set(), seenNames = new Set();
+      for (const node of nodes) {
+        const href = node.getAttribute('href'), name = text(node);
+        if (!href || !name || name.length > 256 || /[\x00-\x1f\x7f]/.test(name)) continue;
         try {
-          const tag = new URL(node.getAttribute('href'), base), name = text(node);
-          if (tag.origin === base && /^\/tag\/[^/]+\/$/.test(tag.pathname) && name &&
-              !tagLinks.some(item => item.url.endsWith(tag.pathname))) {
-            tagLinks.push({name, url: SITE.home + tag.pathname});
-          }
+          const tag = new URL(href, base);
+          if (tag.protocol !== 'https:' || tag.origin !== base || tag.username || tag.password ||
+              tag.port || tag.search || tag.hash || !validTagPath(tag.pathname)) continue;
+          const nameKey = name.toLowerCase();
+          if (seenPaths.has(tag.pathname) || seenNames.has(nameKey)) continue;
+          seenPaths.add(tag.pathname);
+          seenNames.add(nameKey);
+          tagLinks.push({name, url: SITE.home + tag.pathname});
         } catch (_) { /* Ignore malformed tag links. */ }
       }
       const standardCover = imageUrl(doc.querySelector('meta[itemprop="image"]')?.getAttribute('content'), base);
       const bodyCover = content.find(block => block.type === 'image')?.url || '';
-      return {id, title, url: base + path, blocks: content, tags: tagLinks.map(tag => tag.name), tagLinks, mediaKind: 'article',
+      return {id, title, url: base + path, blocks, tags: tagLinks.map(tag => tag.name), tagLinks, mediaKind: 'article',
         uploaded: doc.querySelector('meta[itemprop="datePublished"]')?.getAttribute('content') || '',
         cover: standardCover || bodyCover,
         coverImages: content.filter(block => block.type === 'image').map(block => block.url).slice(0, 6)};
@@ -348,10 +369,72 @@
     async searchLink(value, {page = 1} = {}) {
       page = pageValue(page);
       const parsed = Park.url.parse(value, SITE.home, [SITE.domain]);
-      if (!parsed || parsed.search || !/^\/tag\/[^/]+\/$/.test(parsed.pathname)) throw Park.error('CONFIG', '访问受限');
+      if (!parsed || parsed.search || String(value).includes('#') || !validTagPath(parsed.pathname)) throw Park.error('CONFIG', '访问受限');
       const path = parsed.pathname + (page === 1 ? '' : (SITE.archive ? 'page/' : '') + page + '/');
       return this.cards(await this.document(path), page);
     },
+    // BEGIN MRDS COMMENTS
+    async comments(value, request = {}) {
+      const id = idValue(value), page = pageValue(request.page ?? 1);
+      if (request.sort != null && request.sort !== 'default') throw Park.error('UNSUPPORTED', '该媒体暂不支持，请在原站打开');
+      if (page > 1) return {items: [], page, hasNext: false};
+      const requestedParent = request.parentId == null ? '' : String(request.parentId);
+      if (requestedParent.length > 256) throw Park.error('CONFIG', '访问受限');
+      const {response: res, origin} = await resolver.request(this, '/comment/' + id + '.json', {method: 'GET', timeout: 20000});
+      this.http.ensureOk(res);
+      if (typeof res.body !== 'string' || res.body.length > 4 * 1024 * 1024) throw Park.error('PARSE', '加载失败');
+      let raw;
+      try { raw = JSON.parse(res.body); } catch (_) { throw Park.error('PARSE', '加载失败'); }
+      if (!Array.isArray(raw)) throw Park.error('PARSE', '加载失败');
+      const pageUrl = origin + articlePath(id), seenIds = new Set(), counts = new Map();
+      let requestedReplies;
+      function stableHash(value) {
+        let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+        const input = String(value || '');
+        for (let i = 0; i < input.length; i++) {
+          const ch = input.charCodeAt(i);
+          h1 = Math.imul(h1 ^ ch, 2654435761);
+          h2 = Math.imul(h2 ^ ch, 1597334677);
+        }
+        h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+        h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+        return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
+      }
+      function parseComments(list, parentId, depth) {
+        const result = [];
+        if (!Array.isArray(list) || depth > 5) return result;
+        for (const row of list) {
+          if (seenIds.size >= 2000) throw Park.error('PARSE', '加载失败');
+          if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+          const author = Park.html.strip(typeof row.author === 'string' ? row.author : '').slice(0, 200);
+          const date = typeof row.date === 'string' ? row.date.trim().slice(0, 100) : '';
+          const rawText = typeof row.text === 'string' ? row.text : '';
+          const body = Park.comments.html(rawText, pageUrl).filter(part => part.type !== 'text' || (part.text || '').trim());
+          if (!body.length) continue;
+          const supplied = row.id ?? row.cid ?? row.comment_id ?? row.commentId;
+          let local = '';
+          if ((typeof supplied === 'string' || typeof supplied === 'number') &&
+              /^[A-Za-z0-9_-]{1,64}$/.test(String(supplied))) local = String(supplied);
+          else local = 'h' + stableHash(JSON.stringify([author, date, rawText]));
+          const baseId = parentId ? parentId + '.' + local : local;
+          let commentId = baseId, suffix = counts.get(baseId) || 1;
+          while (seenIds.has(commentId)) commentId = baseId + '-' + (++suffix);
+          counts.set(baseId, suffix);
+          seenIds.add(commentId);
+          const replies = depth < 5 ? parseComments(row.children, commentId, depth + 1) : [];
+          if (commentId === requestedParent) requestedReplies = replies;
+          result.push({id: commentId, author: {name: author}, body, date,
+            ...(parentId ? {parentId} : {}),
+            replyCount: replies.length,
+            ...(replies.length ? {replies} : {})});
+        }
+        return result;
+      }
+      const items = parseComments(raw, '', 0);
+      if (requestedParent && !requestedReplies) throw Park.error('NOT_FOUND', '内容不存在');
+      return {items: requestedReplies || items, page, hasNext: false};
+    },
+    // END MRDS COMMENTS
     async videos(value, episodeId) {
       const id = idValue(value), episode = String(episodeId || '');
       if (!/^[1-9]\d{0,20}(?:_\d{1,8})?$/.test(episode)) throw Park.error('NOT_FOUND', '内容不存在');
