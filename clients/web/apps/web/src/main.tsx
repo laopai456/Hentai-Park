@@ -900,10 +900,62 @@ function LocationTrail({ location, navigate }: { location: string; navigate: (ur
   const path = location.split('?')[0]!.split('#')[0]!;
   const parts = path.split('/');
   const nested = ['source', 'work', 'read', 'watch', 'channel', 'post', 'album'].includes(parts[1] ?? '');
-  const source = nested ? decodeURIComponent(parts[2] ?? '') : '';
+  const query = new URLSearchParams(location.split('?')[1] ?? '');
+  // 排行榜/搜索可携站点上下文（?source=）：面包屑同样补出分类与站点段，回站点不必绕「全部站点」。
+  const querySource = ['rankings', 'search'].includes(parts[1] ?? '') ? query.get('source') ?? '' : '';
+  const source = nested ? decodeURIComponent(parts[2] ?? '') : querySource;
   const state = useAsync(() => (source ? api.source(source) : Promise.resolve(undefined)), [source]);
   const category = parts[1] === 'domain' ? decodeURIComponent(parts[2] ?? '') : String(state.data?.manifest?.category ?? '');
-  const settingsSection = path === '/settings' ? new URLSearchParams(location.split('?')[1] ?? '').get('section') : null;
+  const settingsSection = path === '/settings' ? query.get('section') : null;
+  // 会话点入轨迹：榜单/分类流/站内搜索/图片反搜这类点入式入口页记入 sessionStorage；
+  // 内容页（作品/阅读/播放）面包屑在结构段之后按最近顺序渲染可点返回段——从哪页点进来就能原路回哪页。
+  const feedKey = parts[1] === 'source' ? query.get('feed') ?? '' : '';
+  const feedLabel = (() => {
+    if (!feedKey) return '';
+    const feeds = Array.isArray(state.data?.manifest?.feeds) ? (state.data?.manifest?.feeds as Array<{ key: string; label: string }>) : [];
+    const feed = feeds.find((item) => item.key === feedKey);
+    return feed ? pluginText(state.data?.manifest ?? {}, String(feed.label)) : '';
+  })();
+  const trailKind =
+    ({ rankings: '榜单', search: '搜索', 'reverse-search': '图片反搜' } as Record<string, string>)[parts[1] ?? ''] ??
+    (parts[1] === 'domain' || (parts[1] === 'discover' && query.get('category'))
+      ? '分类'
+      : parts[1] === 'source' && feedKey
+        ? 'sitefeed'
+        : '');
+  const trailSource = ['rankings', 'search'].includes(parts[1] ?? '')
+    ? (parts[1] === 'search' && query.get('scope') === 'all' ? '' : query.get('source') ?? '')
+    : nested
+      ? decodeURIComponent(parts[2] ?? '')
+      : '';
+  const trailCategory =
+    parts[1] === 'domain'
+      ? decodeURIComponent(parts[2] ?? '')
+      : parts[1] === 'discover' || parts[1] === 'rankings'
+        ? query.get('category') ?? ''
+        : '';
+  const crumbCategory = category || (parts[1] === 'rankings' ? query.get('category') ?? '' : '');
+  // 轨迹只在真正的「新起点」作废：发现页裸页与收藏/历史/下载这类个人页面。
+  // 站点页是浏览中途的落脚点（分类→站点→排行榜→剧是同一轮浏览），保留上一轮入口，否则原路返回断链。
+  const isFreshStart =
+    path === '/' ||
+    (path === '/discover' && !query.get('category')) ||
+    ['sites', 'history', 'library', 'downloads', 'settings', 'subscriptions', 'sources', 'offline'].includes(parts[1] ?? '');
+  useEffect(() => {
+    if (trailKind) {
+      let list: Array<{ href: string; kind: string; source: string; category: string; label?: string }> = [];
+      try {
+        list = JSON.parse(sessionStorage.getItem('hp:trail') ?? '[]');
+      } catch {
+        list = [];
+      }
+      const next = [...list.filter((entry) => entry.href !== location), { href: location, kind: trailKind, source: trailSource, category: trailCategory, label: feedLabel || undefined }].slice(-8);
+      sessionStorage.setItem('hp:trail', JSON.stringify(next));
+      return;
+    }
+    if (!isFreshStart) return;
+    sessionStorage.removeItem('hp:trail');
+  }, [location, feedLabel]);
   const settingsTitle =
     settingsSection && Object.hasOwn(settingsSectionTitles, settingsSection)
       ? settingsSectionTitles[settingsSection as keyof typeof settingsSectionTitles]
@@ -950,9 +1002,9 @@ function LocationTrail({ location, navigate }: { location: string; navigate: (ur
           <span aria-hidden="true">/</span>
         </span>
       ) : null}
-      {nested && category ? (
+      {crumbCategory && (nested || querySource || parts[1] === 'rankings') ? (
         <span className="breadcrumb-parent">
-          {link(domainHref(category), categoryLabels[category] ?? category)}
+          {link(domainHref(crumbCategory), categoryLabels[crumbCategory] ?? crumbCategory)}
           <span aria-hidden="true">/</span>
         </span>
       ) : null}
@@ -962,6 +1014,42 @@ function LocationTrail({ location, navigate }: { location: string; navigate: (ur
           <span aria-hidden="true">/</span>
         </span>
       ) : null}
+      {source && ['work', 'read', 'watch'].includes(parts[1] ?? '')
+        ? (() => {
+            let trail: Array<{ href: string; kind: string; source: string; category: string }> = [];
+            try {
+              trail = JSON.parse(sessionStorage.getItem('hp:trail') ?? '[]');
+            } catch {
+              trail = [];
+            }
+            const skip = new Set([location, '/source/' + encodeURIComponent(source)]);
+            // 相邻同名的轨迹段只留最近一段：领域分类和站内分类标签都叫「分类」时，返回最近的那一级。
+            // 最近一次逛的入口页无条件作为来路段：跨站搜索、站点对不上的点击，原路返回靠的就是它。
+            const textOf = (entry: { kind: string; label?: string }) => (entry.kind === 'sitefeed' ? entry.label || t('站点分区') : t(entry.kind));
+            const picked: Array<{ href: string; kind: string; source: string; category: string; label?: string }> = [];
+            for (let index = 0; index < trail.length; index++) {
+              const entry = trail[index]!;
+              if (!entry.href || skip.has(entry.href)) continue;
+              if (
+                index !== trail.length - 1 &&
+                !(entry.source === source || (entry.category && entry.category === category) || (!entry.source && !entry.category))
+              )
+                continue;
+              if (picked.length && textOf(picked[picked.length - 1]!) === textOf(entry)) picked[picked.length - 1] = entry;
+              else picked.push(entry);
+            }
+            return picked
+              .slice(-2)
+              .map((entry) => (
+                <span className="breadcrumb-parent" key={entry.href}>
+                  <a href={entry.href} onClick={(event) => navigateClick(event, navigate, entry.href)}>
+                    {entry.kind === 'sitefeed' ? entry.label || t('站点分区') : t(entry.kind)}
+                  </a>
+                  <span aria-hidden="true">/</span>
+                </span>
+              ));
+          })()
+        : null}
       <strong aria-current="page">{t(path === '/' ? '发现' : label)}</strong>
     </nav>
   );
