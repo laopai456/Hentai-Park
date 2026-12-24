@@ -76,6 +76,8 @@ Server 可显式开启免凭据模式：`WEB_ALLOW_ANONYMOUS=true` 且不设 `AU
 
 阅读器、封面及反搜相关图片返回 `{source, resourceKey, authorizationId}`。前端把这三个字段提交给 `/media/tokens`，得到 `{token, expiresAt, requestId}`；客户端填写的上游 `url`、`domains` 不是授权依据。服务端根据 `authorizationId` 重新取得当前资源，并校验来源、稳定资源身份、会话和当前插件权限。媒体 URL 仅使用不透明 token；HLS 子资源的 `resource` 参数也是授权链内的不透明 ID，不是上游地址。代理使用 DNS 钉扎、声明域校验、拒绝重定向及短期私有缓存策略。
 
+视频/音声作品的详情载荷（`GET /works/:source/:workId`）触发实例后台预取：解析首个章节的 HLS 链并把变体清单与首片填进媒体旁路缓存（键=源+上游 URL，跨 token 共享），观看页挂载后的清单/分片请求直接命中；master 与 VOD 清单缓存新鲜期内清单请求免回源，直播媒体清单保持逐次回源。该行为不改变任何接口契约，预取失败静默。
+
 插件当次 `videos().headers` 中经 manifest `media.requestHeaders` 声明的 `playback-origin` 专用头，绑定该次返回节点的独立内存 `mediaContext`。该内部上下文不下发网页、不写数据库、checkpoint、备份或普通日志，也不以来源加 URL 的全局槽位共享凭据。API 的授权闭包和 worker 持有各自上下文，HLS 主/子清单、分片、MAP 与密钥仅在与初始媒体相同 origin 时继承专用头，跨 origin 不传；新播放或刷新返回新上下文，不能覆盖并发播放的凭据。未声明头被过滤，未声明域仍然拒绝，即使 URL 出现在插件结果中也不扩大域权限；停用来源、释放宿主或上下文过期后撤销该授权。无专用头的字符串图片页不需要额外上下文授权，仍受相同域名和公网边界约束。
 
 图片统一在宿主校验格式与 20 MiB 上限；声明 `imageDecrypt` 时先识别明文，否则按 UTF-8 密钥执行 AES-CBC 和严格 PKCS7 解密。解密失败不能作为有效图片返回。原生视频、音声和 HLS 使用媒体代理；只声明 `webVideo` 的站点使用独立受限网页播放器，不伪装原生媒体或下载能力。`reader` 在该分支返回 `webPlayer:{playerId,frameUrl,audioUrl,controlUrl,statusUrl,expiresAt}`，地址全部是当前实例下不透明播放器资源，不下发原站脚本或远程控制对象。

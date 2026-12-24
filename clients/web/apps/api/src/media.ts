@@ -62,6 +62,9 @@ const CODE_TO_MIME: Record<number, string> = {
   3: 'image/webp',
   4: 'image/gif',
 };
+// 详情页预取走链上限：并行暖的子清单条数；首片组（KEY/MAP/首个分片）合计条数
+const PREWARM_MAX_PLAYLISTS = 6;
+const PREWARM_MAX_HEADS = 3;
 
 export class MediaProxy {
   imageConcurrency = () => 16;
@@ -135,8 +138,9 @@ export class MediaProxy {
   private readonly segmentCacheMaxBytes = 96 * 1024 * 1024;
 
   // 播放列表上游原文缓存：改写输出内嵌授权链资源 ID，不能缓存输出；命中后按请求方 token 重跑改写保证映射一致。
-  // 原文与 token 无关，按 source|上游URL 共享，预取与切集后的新 token 也能命中
-  private readonly playlistCache = new Map<string, { text: string; base: string; expires: number }>();
+  // 原文与 token 无关，按 source|上游URL 共享，预取与切集后的新 token 也能命中。
+  // long=master 或 VOD 清单：新鲜期内可回源前早退（清单旁路缓存）；直播媒体清单只免 body 重复读取
+  private readonly playlistCache = new Map<string, { text: string; base: string; expires: number; long: boolean }>();
 
   // Transparent refresh lock per token
   private readonly refreshingTokens = new Map<string, Promise<boolean>>();
@@ -543,6 +547,84 @@ export class MediaProxy {
     }
   }
 
+  // 详情页预取走链：作品详情打开后由 catalog 触发，后台把变体清单与首片填进旁路缓存
+  // （playlistCache/segmentCache 键=源|上游URL 跨 token 共享），观看页挂载时 hls.js 的对应请求直接命中，
+  // 冷启动首帧少 1~2 个出口往返。全部请求复用 fetchContent——授权链、清单改写、信封解包、tee 回填
+  // 与真实播放请求语义一致；任一步失败静默放弃（观看页按现状逐段回源）。
+  async prewarm(token: string, signal?: AbortSignal): Promise<void> {
+    const grant = this.grants.get(token);
+    if (!grant || grant.revokedAt || grant.expiresAt <= this.now() || !grant.playlist || grant.image || grant.attachment) return;
+    const sessionId = grant.sessionId;
+    const read = async (resourceId?: string): Promise<string> => {
+      const response = await this.fetch(token, {}, 'GET', resourceId, sessionId, signal);
+      if (response.status !== 200) {
+        await response.body?.cancel().catch(() => {});
+        return '';
+      }
+      const body = response.body;
+      return body ? await new Response(body).text() : '';
+    };
+    const resourceId = (line: string): string | undefined => {
+      const prefix = `/api/v1/media/${token}?resource=`;
+      const index = line.indexOf(prefix);
+      const id = index >= 0 ? line.slice(index + prefix.length) : '';
+      return /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : undefined;
+    };
+    // master：Inline HLS 内存直出或回源；清单改写分支注册全部子资源 ID 并填 playlistCache
+    const master = await read().catch(() => '');
+    if (!master.includes('#EXTM3U') || this.grants.get(token) !== grant) return;
+    // 收集子清单资源 ID：变体行（#EXT-X-STREAM-INF 后首个非注释行）与音声轨/I-FRAME 的 URI 属性，
+    // 扫描语义与改写分支一致（含 URI 的注释行不打断变体标记）
+    const children: Array<{ id: string; video: boolean }> = [];
+    let nextPlaylist = false;
+    for (const line of master.split(/\r?\n/)) {
+      if (!line || (line.startsWith('#') && !line.includes('URI="'))) {
+        if (line.startsWith('#EXT-X-STREAM-INF:')) nextPlaylist = true;
+        continue;
+      }
+      if (line.startsWith('#')) {
+        if (!/^#EXT-X-(?:MEDIA|I-FRAME-STREAM-INF):/.test(line)) continue;
+        const match = /URI="([^"]+)"/.exec(line);
+        const id = match?.[1] ? resourceId(match[1]) : undefined;
+        if (id && !children.some((child) => child.id === id)) children.push({ id, video: false });
+        continue;
+      }
+      if (nextPlaylist) {
+        const id = resourceId(line.trim());
+        if (id && !children.some((child) => child.id === id)) children.push({ id, video: true });
+      }
+      nextPlaylist = false;
+      if (children.length >= PREWARM_MAX_PLAYLISTS) break;
+    }
+    if (!children.length || this.grants.get(token) !== grant) return;
+    // 并行暖全部子清单（音声轨/I-FRAME 只暖清单不暖分片）；首个视频变体再暖 KEY/MAP 与首个分片
+    const variants = await Promise.all(children.map((child) => read(child.id).catch(() => '')));
+    const firstVideo = children.findIndex((child) => child.video);
+    const first = (firstVideo >= 0 ? variants[firstVideo] : variants.find((text) => text.includes('#EXTM3U'))) ?? '';
+    if (!first.includes('#EXTM3U') || this.grants.get(token) !== grant) return;
+    const heads: string[] = [];
+    for (const line of first.split(/\r?\n/)) {
+      if (!line) continue;
+      if (line.startsWith('#')) {
+        if (/^#EXT-X-(?:KEY|MAP):/.test(line)) {
+          const match = /URI="([^"]+)"/.exec(line);
+          const id = match?.[1] ? resourceId(match[1]) : undefined;
+          if (id && !heads.includes(id)) heads.push(id);
+        }
+        continue;
+      }
+      const id = resourceId(line.trim());
+      if (id && !heads.includes(id)) heads.push(id);
+      break;
+    }
+    await Promise.all(
+      heads.slice(0, PREWARM_MAX_HEADS).map(async (id) => {
+        const response = await this.fetch(token, {}, 'GET', id, sessionId, signal).catch(() => undefined);
+        await response?.body?.cancel().catch(() => {});
+      }),
+    );
+  }
+
   private serveCachedImage(
     cached: { bytes: Buffer; mime: string; etag: string },
     requestHeaders: Headers,
@@ -775,6 +857,24 @@ export class MediaProxy {
       }
     }
 
+    // 清单旁路缓存早退：master（含 STREAM-INF）与 VOD（含 ENDLIST）清单写入时标记 long，
+    // 新鲜期内直接按缓存原文改写返回、不回源——详情页预取正是靠它让观看页挂载后的清单请求全部命中。
+    // 直播媒体清单不标记不早退，保持逐次回源的跟随性；命中后按当前 token 重跑改写保证映射一致
+    if (isPlaylistUrl && !range && method === 'GET' && !grant.image && !grant.attachment) {
+      const cached = this.playlistCache.get(`${grant.source}|${canonical}`);
+      if (cached && cached.long && cached.expires > this.now()) {
+        return this.rewritePlaylist(
+          token,
+          grant,
+          canonical,
+          cached.text,
+          cached.base,
+          200,
+          new Headers({ 'content-type': 'application/vnd.apple.mpegurl' }),
+        );
+      }
+    }
+
     const init: RequestInit = {
       method: grant.image ? 'GET' : method,
       redirect: 'manual',
@@ -909,12 +1009,15 @@ export class MediaProxy {
     }
 
     if (method !== 'HEAD' && response.ok && playlist) {
-      // 缓存上游原文（30 秒 TTL）：改写输出内嵌授权链资源 ID，命中后按当前 token 重跑改写保持映射一致
+      // 缓存上游原文：改写输出内嵌授权链资源 ID，命中后按当前 token 重跑改写保持映射一致。
+      // VOD 清单（含 ENDLIST）内容不变可缓存 10 分钟供详情页预取命中；直播清单保持 30 秒防过期播放列表
       const playlistCacheKey = `${grant.source}|${canonical}`;
       const cachedPlaylist = this.playlistCache.get(playlistCacheKey);
       let playlistBase: string;
       let text: string;
       if (cachedPlaylist && cachedPlaylist.expires > this.now()) {
+        // 命中：放弃本次已回源的 body 只消费缓存原文（新鲜期内的清单早退未命中时才会走到这里）
+        await decodedResponse.body?.cancel().catch(() => {});
         this.playlistCache.delete(playlistCacheKey);
         this.playlistCache.set(playlistCacheKey, cachedPlaylist);
         playlistBase = cachedPlaylist.base;
@@ -946,87 +1049,22 @@ export class MediaProxy {
             ? (await this.validate(response.url, grant.scope === 'session' || grant.image ? undefined : grant.domains))
                 .href
             : canonical;
-        this.playlistCache.set(playlistCacheKey, { text, base: playlistBase, expires: this.now() + 30_000 });
+        // master（含 STREAM-INF）与 VOD（含 ENDLIST）内容不变：缓存 10 分钟并标记 long 供早退命中；
+        // 直播媒体清单保持 30 秒且不早退，防过期播放列表
+        const longTtl = text.includes('#EXT-X-STREAM-INF') || text.includes('#EXT-X-ENDLIST');
+        this.playlistCache.set(playlistCacheKey, {
+          text,
+          base: playlistBase,
+          expires: this.now() + (longTtl ? 600_000 : 30_000),
+          long: longTtl,
+        });
         while (this.playlistCache.size > 64) {
           const oldest = this.playlistCache.keys().next().value;
           if (!oldest) break;
           this.playlistCache.delete(oldest);
         }
       }
-      const ids = this.resourceIds.get(token)!;
-      const reverse = this.urlToResourceId.get(token)!;
-      const resSet = this.resourceSets.get(token)!;
-
-      const authorize = async (uri: string, childPlaylist = false) => {
-        const url = (
-          await this.validate(new URL(uri, playlistBase).toString(), grant.scope === 'session' ? undefined : grant.domains)
-        ).toString();
-        if (childPlaylist) this.playlists.get(token)?.add(url);
-        let id = reverse.get(url);
-        if (!id) {
-          // Sliding resource window for long-running 24/7 live HLS streams
-          if (grant.resources.length >= 25_000) {
-            const evictCount = 5_000;
-            for (let i = 1; i <= evictCount && grant.resources.length > 1; i++) {
-              const evictedUrl = grant.resources.splice(1, 1)[0]!;
-              if (this.playlists.get(token)?.has(evictedUrl)) {
-                grant.resources.push(evictedUrl);
-                continue;
-              }
-              resSet.delete(evictedUrl);
-              const evictedId = reverse.get(evictedUrl);
-              if (evictedId) {
-                reverse.delete(evictedUrl);
-                ids.delete(evictedId);
-              }
-            }
-          }
-          id = randomBytes(16).toString('base64url');
-          ids.set(id, url);
-          reverse.set(url, id);
-          if (!resSet.has(url)) {
-            resSet.add(url);
-            grant.resources.push(url);
-          }
-        }
-        return `/api/v1/media/${token}?resource=${id}`;
-      };
-
-      const lines: string[] = [];
-      let nextPlaylist = false;
-      for (const line of text.split(/\r?\n/)) {
-        if (!line || (line.startsWith('#') && !line.includes('URI="'))) {
-          if (line.startsWith('#EXT-X-STREAM-INF:')) nextPlaylist = true;
-          lines.push(line);
-          continue;
-        }
-        if (line.startsWith('#')) {
-          let rewritten = line;
-          for (const match of line.matchAll(/URI="([^"]+)"/g)) {
-            rewritten = rewritten.replace(
-              match[0],
-              `URI="${await authorize(match[1]!, /^#EXT-X-(?:MEDIA|I-FRAME-STREAM-INF):/.test(line))}"`,
-            );
-          }
-          lines.push(rewritten);
-        } else {
-          lines.push(await authorize(line.trim(), nextPlaylist));
-          nextPlaylist = false;
-        }
-      }
-      const body = new TextEncoder().encode(lines.join('\n'));
-      outHeaders.delete('content-length');
-      outHeaders.set('content-type', 'application/vnd.apple.mpegurl');
-      return {
-        status: response.status,
-        headers: outHeaders,
-        body: new ReadableStream({
-          start(controller) {
-            controller.enqueue(body);
-            controller.close();
-          },
-        }),
-      };
+      return this.rewritePlaylist(token, grant, canonical, text, playlistBase, response.status, outHeaders);
     }
 
     // Populate MP4 ByteRangeCache for bounded small Range responses (<= 2 MiB, e.g. moov atom probe)
@@ -1084,6 +1122,93 @@ export class MediaProxy {
     }
 
     return { status: response.status, headers: outHeaders, body: decodedResponse.body };
+  }
+
+  // 清单改写：逐行把上游 URI 换成当前 token 的授权链资源 URL，登记子资源 ID 并填充资源集。
+  // 回源后的清单分支与回源前的清单缓存早退共用本方法（早退的 status 恒为 200）
+  private async rewritePlaylist(
+    token: string,
+    grant: MediaGrant,
+    canonical: string,
+    text: string,
+    playlistBase: string,
+    status: number,
+    outHeaders: Headers,
+  ): Promise<MediaFetch> {
+    const ids = this.resourceIds.get(token)!;
+    const reverse = this.urlToResourceId.get(token)!;
+    const resSet = this.resourceSets.get(token)!;
+
+    const authorize = async (uri: string, childPlaylist = false) => {
+      const url = (
+        await this.validate(new URL(uri, playlistBase).toString(), grant.scope === 'session' ? undefined : grant.domains)
+      ).toString();
+      if (childPlaylist) this.playlists.get(token)?.add(url);
+      let id = reverse.get(url);
+      if (!id) {
+        // Sliding resource window for long-running 24/7 live HLS streams
+        if (grant.resources.length >= 25_000) {
+          const evictCount = 5_000;
+          for (let i = 1; i <= evictCount && grant.resources.length > 1; i++) {
+            const evictedUrl = grant.resources.splice(1, 1)[0]!;
+            if (this.playlists.get(token)?.has(evictedUrl)) {
+              grant.resources.push(evictedUrl);
+              continue;
+            }
+            resSet.delete(evictedUrl);
+            const evictedId = reverse.get(evictedUrl);
+            if (evictedId) {
+              reverse.delete(evictedUrl);
+              ids.delete(evictedId);
+            }
+          }
+        }
+        id = randomBytes(16).toString('base64url');
+        ids.set(id, url);
+        reverse.set(url, id);
+        if (!resSet.has(url)) {
+          resSet.add(url);
+          grant.resources.push(url);
+        }
+      }
+      return `/api/v1/media/${token}?resource=${id}`;
+    };
+
+    const lines: string[] = [];
+    let nextPlaylist = false;
+    for (const line of text.split(/\r?\n/)) {
+      if (!line || (line.startsWith('#') && !line.includes('URI="'))) {
+        if (line.startsWith('#EXT-X-STREAM-INF:')) nextPlaylist = true;
+        lines.push(line);
+        continue;
+      }
+      if (line.startsWith('#')) {
+        let rewritten = line;
+        for (const match of line.matchAll(/URI="([^"]+)"/g)) {
+          rewritten = rewritten.replace(
+            match[0],
+            `URI="${await authorize(match[1]!, /^#EXT-X-(?:MEDIA|I-FRAME-STREAM-INF):/.test(line))}"`,
+          );
+        }
+        lines.push(rewritten);
+      } else {
+        lines.push(await authorize(line.trim(), nextPlaylist));
+        nextPlaylist = false;
+      }
+    }
+    const body = new TextEncoder().encode(lines.join('\n'));
+    outHeaders.delete('content-length');
+    outHeaders.set('content-type', 'application/vnd.apple.mpegurl');
+    return {
+      status,
+      headers: outHeaders,
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(body);
+          controller.close();
+        },
+      }),
+    };
   }
 
   private async fillSegmentCache(key: string, stream: ReadableStream<Uint8Array>, contentType: string): Promise<void> {

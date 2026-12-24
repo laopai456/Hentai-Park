@@ -88,6 +88,9 @@ export class SourceCatalog {
   private readonly coverAuthorizations = new Map<string, string>();
   private readonly authorizations = new Map<string, { source: string; resourceKey: string; sessionId: string; artifact:string;coverKey?:string;url: string|undefined; domains: string[]; expires: number; hls?:InlineHls;mediaContext?:string;scope?:'session';playlist?:boolean;attachment?:MediaAttachment;issued?:boolean;image?:boolean;cachedToken?:string;cachedTokenExpires?:number;candidates?:MediaCandidate[]; refresh?: (signal?:AbortSignal) => Promise<string|{url:string;hls?:InlineHls;mediaContext?:string}> }>();
   private readonly cursors = new Map<string, Continuation>();
+  // 详情页预取：去重表（键=JSON[source,workId]，值=过期时间）与上一个预取任务的中止控制器
+  private readonly mediaPrefetches = new Map<string, number>();
+  private mediaPrefetchController?: AbortController;
   private readonly catalogCursors = new Map<string,{fingerprint:string;page:number;offset:number;upstream?:string;done:boolean;pending:CatalogPending[];seen:string[];expires:number;result?:CatalogPage}>();
   private readonly discoveryCache = new Map<string, { at: number; result: { shelves: Row[]; items: Row[]; sources: Row[] } }>();
   private readonly tagDictCache = new Map<string, { updatedAt: string; tags: Record<string, string> }>();
@@ -337,6 +340,41 @@ export class SourceCatalog {
     const authorization=this.authorization(source,resourceKey,resolvedUrl,sessionId,refresh,item.hls as InlineHls|undefined,false,this.host.mediaContext?.(source,item),undefined,detectedFormat==='hls');const entry=this.authorizations.get(authorization.authorizationId)!;entry.candidates=candidates(raw);
     const inlineChoices=Array.isArray(raw)?raw.map((val,idx)=>{const opt=object(val),optUrl=contentUrl(opt.url),optFmt=typeof opt.format==='string'?opt.format:/\.m3u8(?:\?|$)/i.test(optUrl)?'hls':'mp4',choiceKey=`${resourceKey}:inline:${idx}`;const optAuth=this.authorization(source,choiceKey,optUrl,sessionId,refresh,opt.hls as InlineHls|undefined,false,this.host.mediaContext?.(source,opt),undefined,optFmt==='hls');return {id:String(idx),label:typeof opt.label==='string'&&opt.label?opt.label:opt.quality?`${opt.quality}p`:`线路 ${idx+1}`,quality:typeof opt.quality==='number'?opt.quality:undefined,format:optFmt,preferred:opt.preferred===true,mirrors:1,mediaAuthorization:optAuth};}):[];
     return {mediaAuthorization:authorization,format:detectedFormat,mediaChoices:inlineChoices};
+  }
+  // 详情页预取（12-24）：作品详情打开后后台解析首个章节的 HLS 链（videos→master→变体→首片），
+  // 把变体清单与首片填进 MediaProxy 旁路缓存（键=源|上游URL 跨 token 共享），用户点进观看页时
+  // hls.js 挂载即命中，冷启动首帧少 1~2 个出口往返。hls.js 挂载即自动拉流，签发时刻预热没有
+  // 时间头寸，唯一有头寸的位置就是详情页与观看页之间的浏览间隙。任一步失败静默；
+  // 同一作品 10 分钟内不重复；新作品详情打开即中止上一个作品的预取。issue/prewarm 由路由层注入。
+  async prefetchChapterMedia(
+    source: string,
+    workId: string,
+    sessionId: string,
+    issue: (grant: Omit<MediaGrant, 'expiresAt' | 'resources'>) => Promise<{ token: string; expiresAt: number }>,
+    prewarm: (token: string, signal?: AbortSignal) => Promise<void>,
+  ): Promise<void> {
+    const key = JSON.stringify([source, workId]);
+    const now = Date.now();
+    if ((this.mediaPrefetches.get(key) ?? 0) > now) return;
+    if (this.mediaPrefetches.size >= 256) this.mediaPrefetches.clear();
+    this.mediaPrefetchController?.abort();
+    const controller = new AbortController();
+    this.mediaPrefetchController = controller;
+    this.mediaPrefetches.set(key, now + 600_000);
+    try {
+      const row = this.db.db
+        .prepare(`SELECT chapter_id FROM chapters WHERE source=? AND work_id=? AND ${listedChapter} ORDER BY sort LIMIT 1`)
+        .get(source, workId) as Row | undefined;
+      const chapterId = row ? String(row.chapter_id) : '_';
+      const resourceKey = `chapter:${chapterIdentityKey({ source, workId, chapterId })}`;
+      const native = await this.nativeMedia(source, { id: workId, chapterId, episodeId: chapterId }, resourceKey, sessionId, controller.signal);
+      const grant = await this.authorize(native.mediaAuthorization.source, native.mediaAuthorization.resourceKey, native.mediaAuthorization.authorizationId, sessionId, controller.signal);
+      if (!grant.playlist || grant.image || grant.attachment) return;
+      const { token } = await issue(grant);
+      await prewarm(token, controller.signal);
+    } catch {
+      // 预取失败静默：观看页按现状逐段回源，不写诊断不打日志
+    }
   }
   async articleMedia(source:string,workId:string,mediaId:string,sessionId:string,signal?:AbortSignal){
     const document=await this.article(source,workId,signal);if(!document.blocks.some(block=>block.type==='video'&&block.id===mediaId))throw fail('NOT_FOUND',404);

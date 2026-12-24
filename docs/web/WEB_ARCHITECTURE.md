@@ -43,9 +43,11 @@ Web 插件宿主支持feed分类、videos与webVideo并存、独立album及当�
 视频/音声/图片共用一条授权链。总图（`H` 为缓存命中点，改任何加载行为先在图上定位分支）：
 
 ```text
+作品详情页 (apps/api/src/index.ts /works/:source/:workId 路由)
+  -> catalog.prefetchChapterMedia -> media.issue + media.prewarm   # 首章 videos→master→变体→首片进旁路缓存
 浏览器播放器 (apps/web/src/pages/reader-page.tsx)
-  -> POST /api/v1/media/tokens            # 拿 token（授权已可预热）
-  -> GET/HEAD /api/v1/media/:token        # master 清单（Inline HLS 时实例内存直出，回源 0）
+  -> POST /api/v1/media/tokens            # 拿 token
+  -> GET/HEAD /api/v1/media/:token        # master 清单（Inline HLS 时实例内存直出，回源 0；远程清单可缓存早退）
   -> GET /api/v1/media/:token?resource=   # 变体清单 / 分片 / 密钥 / MP4 Range
        apps/api/src/index.ts streamMediaFetch
        -> apps/api/src/media.ts MediaProxy.fetch -> fetchContent   # 分型见下
@@ -72,6 +74,7 @@ Web 插件宿主支持feed分类、videos与webVideo并存、独立album及当�
 - Inline HLS：master+密钥随 grant 下发（`grant.hls`），清单与密钥请求由实例内存直出，回源 0 次；约束 manifest ≤2MB、密钥 ≤32 个且各 16 字节。
 - `media.issue` 把全部 URL 过 `validate`（HTTPS、无凭据、域名白名单、私网阻断）后登记进 `resourceSets`；token TTL 视频 2h/图片 30min，滑动续期上限 14.4h。
 - 清单改写：逐行把上游 URI 经 `authorize()` 换成 `/api/v1/media/:token?resource=<id>`；24/7 直播的资源滑动窗口超过 25000 条时从头部淘汰 5000（清单类豁免）。
+- 详情页预取：`GET /works/:source/:workId` 对视频/音声作品 fire-and-forget 触发 `catalog.prefetchChapterMedia`——解析首个章节 `videos()` → 授权 → `media.issue` 内部 token → `media.prewarm` 走链（master → 子清单 → KEY/MAP/首片）填 `playlistCache`/`segmentCache`，改写与真实播放请求共用 `rewritePlaylist`。缓存键=源|上游 URL 跨 token 共享，观看页挂载后的请求直接命中。签发时刻预热不可行：hls.js 挂载即自动拉流，与浏览器依赖链同速起跑没有时间头寸，详情页与观看页之间的浏览间隙是唯一头寸。护栏：同一作品 10 分钟去重、新作品详情打开即中止上一个、任一步失败静默、MP4/附件/图片 grant 跳过。
 - 透明刷新：回源 401/403/410 且未重试过 → `tryTransparentRefresh`（per-token singleflight）→ 重新授权换新 URL 追加进资源集，播放不断流；刷新失败且为 AUTH/CONFIG/BLOCKED/NOT_FOUND 时撤销整个资源。
 
 ### 请求分型（media.ts fetchContent 自上而下的分支）
@@ -81,11 +84,12 @@ Web 插件宿主支持feed分类、videos与webVideo并存、独立album及当�
 3. **图片**：singleflight 去重 → 内存 LRU（96MB/256 条/1h，单图 >6MB 不进内存）→ 磁盘 LRU（`cache/images`，设置默认 1024MB）→ `decodeImage` 解密；并发槽全局默认 12（设置 2-24）+ 单主机 `max(4, N/2)`。
 4. **MP4 moov 缓存**：Range GET 且响应 ≤2MiB 才缓存（32MB/64 条/10min）。
 5. **分片缓存命中**：无 Range 的完整 GET，键=源+上游 URL。
-6. **回源**：`fetchPinnedResource`（媒体不经 NetworkBroker/Cookie jar），响应头阶段 1 次 250ms 快重试（408/502/503/504 与网络错误；流开始后不可重试）。
-7. **3xx 一律 502**（重定向已在 source-host 内手动跟随并做跨域校验）；401/403/410 走透明刷新一次。
-8. **清单**：`playlistCache` 存上游原文（30s TTL、64 条、键=源+URL，跨 token 共享）；命中后按当前 token 重跑改写（改写输出内嵌资源 ID，绝不能缓存输出）；未命中读流（≤2MB，须 `#EXTM3U` 开头）。
-9. **分片 tee 回填**：200 且无 Range 时 `body.tee()`——客户端分支原速转发不拖首字节，后台分支聚合成缓存（单条 16MB 上限，中断/撤销丢弃半截）。
-10. **信封嗅探**（hls-resource.ts `unwrapMediaResponse`）：读 192 字节前缀；PNG 魔数=加密信封，交给 `createHlsResourceUnwrapStream`（source-host hls-envelope.ts）**流式解包**——块头边收边解析、找到 roUd 即流式 inflate（上限 64MiB/maxBytes），首个解出块嗅探类型（TS/fMP4/ADTS）后即出首字节；普通流 pull-through 转发，已知分片纠正 text/html 误标。
+6. **清单缓存早退**：登记在册的清单 URL 且缓存条目标记 `long`（master 或含 `#EXT-X-ENDLIST` 的 VOD，写缓存时判定）且新鲜期内，直接按缓存原文重跑改写返回、不回源；直播媒体清单（30s、无标记）不早退，保持逐次回源跟随。
+7. **回源**：`fetchPinnedResource`（媒体不经 NetworkBroker/Cookie jar），响应头阶段 1 次 250ms 快重试（408/502/503/504 与网络错误；流开始后不可重试）。
+8. **3xx 一律 502**（重定向已在 source-host 内手动跟随并做跨域校验）；401/403/410 走透明刷新一次。
+9. **清单**：`playlistCache` 存上游原文（64 条、键=源+URL，跨 token 共享）；master/VOD 10 分钟且参与早退，直播 30 秒仅免 body 重复读取；命中后按当前 token 重跑改写（改写输出内嵌资源 ID，绝不能缓存输出，改写逻辑统一在 `rewritePlaylist`）；未命中读流（≤2MB，须 `#EXTM3U` 开头）。
+10. **分片 tee 回填**：200 且无 Range 时 `body.tee()`——客户端分支原速转发不拖首字节，后台分支聚合成缓存（单条 16MB 上限，中断/撤销丢弃半截）。
+11. **信封嗅探**（hls-resource.ts `unwrapMediaResponse`）：读 192 字节前缀；PNG 魔数=加密信封，交给 `createHlsResourceUnwrapStream`（source-host hls-envelope.ts）**流式解包**——块头边收边解析、找到 roUd 即流式 inflate（上限 64MiB/maxBytes），首个解出块嗅探类型（TS/fMP4/ADTS）后即出首字节；普通流 pull-through 转发，已知分片纠正 text/html 误标。
 
 ### 出口与连接（proxy.ts）
 
@@ -113,7 +117,8 @@ Web 插件宿主支持feed分类、videos与webVideo并存、独立album及当�
 | 下一集预取 | 余量 >15s 触发；约 16s/≤8 片/24MB，读完整分片 | `apps/web/src/media-prefetch.ts` |
 | 代理连接池 | keep-alive，每目标主机 16/空闲 8；直连全局 64/空闲 16；CONNECT 与 TLS 30s | `packages/source-host/src/proxy.ts` |
 | 媒体回源快重试 | 响应头阶段 1 次 250ms（408/502/503/504 与网络错误） | `packages/source-host/src/index.ts` |
-| 播放列表缓存 | 上游原文 30s、64 条，键=源+URL 跨 token 共享 | `apps/api/src/media.ts` |
+| 播放列表缓存 | 上游原文，键=源+URL 跨 token 共享；master/VOD 10 分钟且新鲜期早退免回源（标记 long）、直播 30 秒仅免 body 重读；64 条 | `apps/api/src/media.ts` |
+| 详情页预取 | 子清单 ≤6 并行暖、首片组 ≤3（KEY/MAP/首片，取首个视频变体）；同作品 10 分钟去重、新详情中止旧任务 | `apps/api/src/media.ts prewarm`、`catalog.ts prefetchChapterMedia` |
 | 分片旁路缓存 | tee 回填，96MB/128 条/10min，单条 16MB，键=源+URL | `apps/api/src/media.ts` |
 | MP4 moov 缓存 | Range ≤2MiB，32MB/64 条/10min | `apps/api/src/media.ts` |
 | 图片缓存与并发 | 内存 96MB/256 条/1h + 磁盘默认 1024MB + singleflight；并发全局默认 12（2-24）、单主机 max(4, N/2) | `apps/api/src/media.ts`、`index.ts` |
@@ -126,7 +131,7 @@ Web 插件宿主支持feed分类、videos与webVideo并存、独立album及当�
 
 安全边界：所有缓存键绑定授权链校验后的上游 URL，命中前必须先通过授权链检查；分片缓存回填在授权撤销（连接中止）时自然丢弃半截数据；上游 URL 与内联密钥不进入普通实体和日志，子资源 URL 只含不透明 ID；重定向在 source-host 手动跟随并做域名校验；媒体路径不带 Cookie jar（凭据由插件经 mediaContext/授权链供给）。
 
-已知慢点（12-23 提速二批后剩余）：首片冷读 TTFB ~430ms 为出口链路往返（物理距离，应用层不可治，已实测吞吐余量 >12×、带宽非瓶颈）；分片在实例侧没有并发槽与优先级（图片有）——实测 hls.js 自身并发低、余量充足，暂缓。
+已知慢点（12-24 详情页预取后剩余）：详情→播放间隙内（VOD 清单 10 分钟/分片 10 分钟 TTL 内）master、变体清单与首片全部缓存命中，冷启动首帧≈本地往返；间隙超 TTL 退化为逐段回源。签发（token）时刻预热不可行——hls.js 挂载即自动拉流，实例侧与浏览器依赖链同速起跑无时间头寸，已定案不采用。剩余：首片完全冷读 TTFB ~430ms 为出口链路物理往返（吞吐余量 >12×、带宽非瓶颈）；只暖首个视频变体的首片，hls.js ABR 选中其他码率时该变体首片仍回源；音声轨只暖清单不暖分片；MP4 路径未动（moov 预取待评估）；分片实例侧并发槽与优先级维持暂缓（实测 hls.js 自身并发低、余量充足）。
 
 ## 生命周期
 
