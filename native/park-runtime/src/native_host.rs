@@ -356,7 +356,7 @@ impl NativeHost {
             payload["allowConfirmation"] = json!(false);
         }
         if has_site_headers { payload["hasSiteHeaders"] = json!(true); }
-        if let Some(ua) = self.session.user_agent_string() {
+        if let Some(ua) = self.session.browser_user_agent(&url)? {
             payload["userAgent"] = Value::String(ua);
         }
         if !self.confirmation.is_null() && read_adult_confirmed(&self.root) {
