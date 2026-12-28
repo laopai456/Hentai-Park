@@ -14,7 +14,7 @@ description: 评估上游（twobirdsfly/Hentai-Park）新提交对本 fork 的�
 ## 1. 固定流程
 
 1. `git fetch upstream`（或网关 `fetch`）。
-2. 先跑网关 `words` 增量词表（上游 index 条目自动入表；PR 标题里出现词表外的新站名时，随手补进 `test/upstream-redact-extra.txt` 再跑一次 `words`）。
+2. 先跑网关 `words` 增量词表（上游 index 条目与插件文件名词干自动入表；PR 标题里出现词表外的新站名时，随手补进 `test/upstream-redact-extra.txt` 再跑一次 `words`）。词表外站名一旦以原文出现在网关输出里，此后一律改用其占位符（⟨n#⟩/⟨d#⟩）或中性序号（「新源#k」）指代，任何工具调用、中间陈述和最终报告都不得回显原文。
 3. 定评审基准 B：优先取记忆中「上次评审的上游 tip」（历次评审在记忆里记录该 hash）；无记录时才用 `git merge-base main upstream/main`（注意：fork 对上游历次 cherry-pick 而非整段 merge，merge-base 区间含大量历史已评审提交，仅首次可用）。网关 `log B..upstream/main --n 200` 列新提交；无新提交则报「无新提交」结束。
 4. `git diff --name-only B main` 得 fork 的改动文件集 F（fork 自有面，不会含站点标识，可直接读）。
 5. 逐提交：网关 `stat <hash>` 看端归属与文件面；仅当归属或结论存疑时再网关 `show <hash>` 看 diff（插件与 `assets/sources/**` 自动 strict 脱敏）；插件元数据用 `file upstream/main assets/sources/<key>.js --fields`。
@@ -48,4 +48,5 @@ description: 评估上游（twobirdsfly/Hentai-Park）新提交对本 fork 的�
   ```
 
   加一行总览（采纳 N / 忽略 N / 冲突 M），末尾报未验证范围（例如「仅看 --stat 未逐行读 diff」）。
-- 报告中引用上游站点标识时只使用网关占位符或插件 key，不回显原文。
+- 报告脱敏硬规则（2026-12-28 用户指出报告仍泄敏后收紧）：与站名同形的插件 key、文件名词干、commit subject / PR 标题里的品牌词一律不进回复文本——网关只挡词表内串，词表外新站名与同形 key 靠打印策略兜底。指代一律用网关占位符（⟨d#⟩/⟨n#⟩，用户可经本地 `test/upstream-redact-map.json` 对照）或中性描述（「某源」「新源#k」「四插件批」）。
+- 报告定稿流程：全文写入 `test/upstream-report-draft.md`（Git 忽略）→ `node test/upstream-safe.mjs check test/upstream-report-draft.md` → 零残留才打印；有残留按行号替换为占位符后复检。check 只认词表内串，写作时对任何拿不准的上游来源串先行补词表。
