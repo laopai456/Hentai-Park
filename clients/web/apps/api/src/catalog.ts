@@ -88,8 +88,10 @@ export class SourceCatalog {
   private readonly coverAuthorizations = new Map<string, string>();
   private readonly authorizations = new Map<string, { source: string; resourceKey: string; sessionId: string; artifact:string;coverKey?:string;url: string|undefined; domains: string[]; expires: number; hls?:InlineHls;mediaContext?:string;scope?:'session';playlist?:boolean;attachment?:MediaAttachment;issued?:boolean;image?:boolean;cachedToken?:string;cachedTokenExpires?:number;candidates?:MediaCandidate[]; refresh?: (signal?:AbortSignal) => Promise<string|{url:string;hls?:InlineHls;mediaContext?:string}> }>();
   private readonly cursors = new Map<string, Continuation>();
-  // 详情页预取：去重表（键=JSON[source,workId]，值=过期时间）与上一个预取任务的中止控制器
+  // 详情页预取：去重表（键=JSON[source,workId]，值=过期时间）与上一个预取任务的中止控制器；
+  // mediaShapes=预取走链解析的首个视频变体 RESOLUTION 比例，经 nativeMedia 随观看页载荷下发播放前摆框
   private readonly mediaPrefetches = new Map<string, number>();
+  private readonly mediaShapes = new Map<string, { ratio: number; expires: number }>();
   private mediaPrefetchController?: AbortController;
   private readonly catalogCursors = new Map<string,{fingerprint:string;page:number;offset:number;upstream?:string;done:boolean;pending:CatalogPending[];seen:string[];expires:number;result?:CatalogPage}>();
   private readonly discoveryCache = new Map<string, { at: number; result: { shelves: Row[]; items: Row[]; sources: Row[] } }>();
@@ -339,7 +341,12 @@ export class SourceCatalog {
     const detectedFormat=typeof item.format==='string'?item.format:/\.m3u8(?:\?|$)/i.test(resolvedUrl)?'hls':'mp4';
     const authorization=this.authorization(source,resourceKey,resolvedUrl,sessionId,refresh,item.hls as InlineHls|undefined,false,this.host.mediaContext?.(source,item),undefined,detectedFormat==='hls');const entry=this.authorizations.get(authorization.authorizationId)!;entry.candidates=candidates(raw);
     const inlineChoices=Array.isArray(raw)?raw.map((val,idx)=>{const opt=object(val),optUrl=contentUrl(opt.url),optFmt=typeof opt.format==='string'?opt.format:/\.m3u8(?:\?|$)/i.test(optUrl)?'hls':'mp4',choiceKey=`${resourceKey}:inline:${idx}`;const optAuth=this.authorization(source,choiceKey,optUrl,sessionId,refresh,opt.hls as InlineHls|undefined,false,this.host.mediaContext?.(source,opt),undefined,optFmt==='hls');return {id:String(idx),label:typeof opt.label==='string'&&opt.label?opt.label:opt.quality?`${opt.quality}p`:`线路 ${idx+1}`,quality:typeof opt.quality==='number'?opt.quality:undefined,format:optFmt,preferred:opt.preferred===true,mirrors:1,mediaAuthorization:optAuth};}):[];
-    return {mediaAuthorization:authorization,format:detectedFormat,mediaChoices:inlineChoices};
+    return {mediaAuthorization:authorization,format:detectedFormat,mediaChoices:inlineChoices,...this.mediaShapeRatio(source,String(identity.id))};
+  }
+  // 详情页预取缓存的画面比例（master 首个视频变体 RESOLUTION）：观看页载荷下发供播放前摆框
+  private mediaShapeRatio(source:string,workId:string):{ratio?:number}{
+    const shape=this.mediaShapes.get(JSON.stringify([source,workId]));
+    return shape&&shape.expires>Date.now()?{ratio:shape.ratio}:{};
   }
   // 详情页预取（12-24）：作品详情打开后后台解析首个章节的 HLS 链（videos→master→变体→首片），
   // 把变体清单与首片填进 MediaProxy 旁路缓存（键=源|上游URL 跨 token 共享），用户点进观看页时
@@ -351,12 +358,13 @@ export class SourceCatalog {
     workId: string,
     sessionId: string,
     issue: (grant: Omit<MediaGrant, 'expiresAt' | 'resources'>) => Promise<{ token: string; expiresAt: number }>,
-    prewarm: (token: string, signal?: AbortSignal) => Promise<void>,
+    prewarm: (token: string, signal?: AbortSignal) => Promise<{ ratio?: number } | undefined>,
   ): Promise<void> {
     const key = JSON.stringify([source, workId]);
     const now = Date.now();
     if ((this.mediaPrefetches.get(key) ?? 0) > now) return;
     if (this.mediaPrefetches.size >= 256) this.mediaPrefetches.clear();
+    for (const [stale, shape] of this.mediaShapes) if (shape.expires <= now) this.mediaShapes.delete(stale);
     this.mediaPrefetchController?.abort();
     const controller = new AbortController();
     this.mediaPrefetchController = controller;
@@ -371,7 +379,8 @@ export class SourceCatalog {
       const grant = await this.authorize(native.mediaAuthorization.source, native.mediaAuthorization.resourceKey, native.mediaAuthorization.authorizationId, sessionId, controller.signal);
       if (!grant.playlist || grant.image || grant.attachment) return;
       const { token } = await issue(grant);
-      await prewarm(token, controller.signal);
+      const shape = await prewarm(token, controller.signal);
+      if (shape?.ratio) this.mediaShapes.set(key, { ratio: shape.ratio, expires: Date.now() + 600_000 });
     } catch {
       // 预取失败静默：观看页按现状逐段回源，不写诊断不打日志
     }

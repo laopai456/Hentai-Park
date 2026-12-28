@@ -74,7 +74,7 @@ Web 插件宿主支持feed分类、videos与webVideo并存、独立album及当�
 - Inline HLS：master+密钥随 grant 下发（`grant.hls`），清单与密钥请求由实例内存直出，回源 0 次；约束 manifest ≤2MB、密钥 ≤32 个且各 16 字节。
 - `media.issue` 把全部 URL 过 `validate`（HTTPS、无凭据、域名白名单、私网阻断）后登记进 `resourceSets`；token TTL 视频 2h/图片 30min，滑动续期上限 14.4h。
 - 清单改写：逐行把上游 URI 经 `authorize()` 换成 `/api/v1/media/:token?resource=<id>`；24/7 直播的资源滑动窗口超过 25000 条时从头部淘汰 5000（清单类豁免）。
-- 详情页预取：`GET /works/:source/:workId` 对视频/音声作品 fire-and-forget 触发 `catalog.prefetchChapterMedia`——解析首个章节 `videos()` → 授权 → `media.issue` 内部 token → `media.prewarm` 走链（master → 子清单 → KEY/MAP/首片）填 `playlistCache`/`segmentCache`，改写与真实播放请求共用 `rewritePlaylist`。缓存键=源|上游 URL 跨 token 共享，观看页挂载后的请求直接命中。签发时刻预热不可行：hls.js 挂载即自动拉流，与浏览器依赖链同速起跑没有时间头寸，详情页与观看页之间的浏览间隙是唯一头寸。护栏：同一作品 10 分钟去重、新作品详情打开即中止上一个、任一步失败静默、MP4/附件/图片 grant 跳过。
+- 详情页预取：`GET /works/:source/:workId` 对视频/音声作品 fire-and-forget 触发 `catalog.prefetchChapterMedia`——解析首个章节 `videos()` → 授权 → `media.issue` 内部 token → `media.prewarm` 走链（master → 子清单 → KEY/MAP/首片）填 `playlistCache`/`segmentCache`，改写与真实播放请求共用 `rewritePlaylist`。缓存键=源|上游 URL 跨 token 共享，观看页挂载后的请求直接命中。走链同时解析 master 首个视频变体的 `RESOLUTION`，经 `nativeMedia` 随观看页载荷下发 `ratio` 字段，播放前框比例按「本地记忆 > 载荷提示」摆放（master 未声明 RESOLUTION 时无提示，需等真实元数据）。签发时刻预热不可行：hls.js 挂载即自动拉流，与浏览器依赖链同速起跑没有时间头寸，详情页与观看页之间的浏览间隙是唯一头寸。护栏：同一作品 10 分钟去重、新作品详情打开即中止上一个、任一步失败静默、MP4/附件/图片 grant 跳过。
 - 透明刷新：回源 401/403/410 且未重试过 → `tryTransparentRefresh`（per-token singleflight）→ 重新授权换新 URL 追加进资源集，播放不断流；刷新失败且为 AUTH/CONFIG/BLOCKED/NOT_FOUND 时撤销整个资源。
 
 ### 请求分型（media.ts fetchContent 自上而下的分支）
@@ -118,7 +118,7 @@ Web 插件宿主支持feed分类、videos与webVideo并存、独立album及当�
 | 代理连接池 | keep-alive，每目标主机 16/空闲 8；直连全局 64/空闲 16；CONNECT 与 TLS 30s | `packages/source-host/src/proxy.ts` |
 | 媒体回源快重试 | 响应头阶段 1 次 250ms（408/502/503/504 与网络错误） | `packages/source-host/src/index.ts` |
 | 播放列表缓存 | 上游原文，键=源+URL 跨 token 共享；master/VOD 10 分钟且新鲜期早退免回源（标记 long）、直播 30 秒仅免 body 重读；64 条 | `apps/api/src/media.ts` |
-| 详情页预取 | 子清单 ≤6 并行暖、首片组 ≤3（KEY/MAP/首片，取首个视频变体）；同作品 10 分钟去重、新详情中止旧任务 | `apps/api/src/media.ts prewarm`、`catalog.ts prefetchChapterMedia` |
+| 详情页预取 | 子清单 ≤6 并行暖、首片组 ≤3（KEY/MAP/首片，取首个视频变体）；解析 RESOLUTION 随载荷下发 ratio；同作品 10 分钟去重、新详情中止旧任务 | `apps/api/src/media.ts prewarm`、`catalog.ts prefetchChapterMedia` |
 | 分片旁路缓存 | tee 回填，96MB/128 条/10min，单条 16MB，键=源+URL | `apps/api/src/media.ts` |
 | MP4 moov 缓存 | Range ≤2MiB，32MB/64 条/10min | `apps/api/src/media.ts` |
 | 图片缓存与并发 | 内存 96MB/256 条/1h + 磁盘默认 1024MB + singleflight；并发全局默认 12（2-24）、单主机 max(4, N/2) | `apps/api/src/media.ts`、`index.ts` |

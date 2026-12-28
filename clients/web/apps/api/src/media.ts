@@ -551,9 +551,11 @@ export class MediaProxy {
   // （playlistCache/segmentCache 键=源|上游URL 跨 token 共享），观看页挂载时 hls.js 的对应请求直接命中，
   // 冷启动首帧少 1~2 个出口往返。全部请求复用 fetchContent——授权链、清单改写、信封解包、tee 回填
   // 与真实播放请求语义一致；任一步失败静默放弃（观看页按现状逐段回源）。
-  async prewarm(token: string, signal?: AbortSignal): Promise<void> {
+  // 返回 master 首个视频变体的 RESOLUTION 比例（未声明时缺省），供观看页载荷在播放前摆框
+  async prewarm(token: string, signal?: AbortSignal): Promise<{ ratio?: number } | undefined> {
     const grant = this.grants.get(token);
     if (!grant || grant.revokedAt || grant.expiresAt <= this.now() || !grant.playlist || grant.image || grant.attachment) return;
+    if (signal?.aborted) return undefined;
     const sessionId = grant.sessionId;
     const read = async (resourceId?: string): Promise<string> => {
       const response = await this.fetch(token, {}, 'GET', resourceId, sessionId, signal);
@@ -573,6 +575,18 @@ export class MediaProxy {
     // master：Inline HLS 内存直出或回源；清单改写分支注册全部子资源 ID 并填 playlistCache
     const master = await read().catch(() => '');
     if (!master.includes('#EXTM3U') || this.grants.get(token) !== grant) return;
+    // 首个视频变体的 RESOLUTION（WIDTHxHEIGHT，改写保留属性原文）：播放前初始框比例的依据
+    let ratio: number | undefined;
+    for (const line of master.split(/\r?\n/)) {
+      if (!line.startsWith('#EXT-X-STREAM-INF:')) continue;
+      const match = /RESOLUTION=(\d+)x(\d+)/.exec(line);
+      if (match) {
+        const width = Number(match[1]);
+        const height = Number(match[2]);
+        if (width > 0 && height > 0) ratio = width / height;
+      }
+      break;
+    }
     // 收集子清单资源 ID：变体行（#EXT-X-STREAM-INF 后首个非注释行）与音声轨/I-FRAME 的 URI 属性，
     // 扫描语义与改写分支一致（含 URI 的注释行不打断变体标记）
     const children: Array<{ id: string; video: boolean }> = [];
@@ -623,6 +637,7 @@ export class MediaProxy {
         await response?.body?.cancel().catch(() => {});
       }),
     );
+    return { ratio };
   }
 
   private serveCachedImage(

@@ -11,16 +11,16 @@ const seekStep=10;
 let carryFull=false;
 const expandPath=<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/>,collapsePath=<path d="M9 4v4a1 1 0 0 1-1 1H4M20 9h-4a1 1 0 0 1-1-1V4M15 20v-4a1 1 0 0 1 1-1h4M4 15h4a1 1 0 0 1 1 1v4"/>;
 const rewindPath=<path d="M5 8a8 8 0 1 1-1 7M5 3v5h5"/>,forwardPath=<path d="M19 8a8 8 0 1 0 1 7M19 3v5h-5"/>;
-/* 每部作品的画面比例记忆：元数据到达前先按记忆摆框，播放前不再固定横 16:9。hls.js 清单解析出的比例经 hp:media-ratio 事件提前递入。 */
+/* 每部作品的画面比例记忆：元数据到达前先按记忆（无记忆则用载荷 ratio 提示）摆框，播放前不再固定横 16:9。hls.js 清单解析出的比例经 hp:media-ratio 事件提前递入。 */
 const RATIO_STORE='hp:media-ratio';
 const readStoredRatio=(key:string)=>{try{const value=(JSON.parse(localStorage.getItem(RATIO_STORE)??'{}') as Record<string,unknown>)[key];return typeof value==='number'&&Number.isFinite(value)&&value>0?value:undefined;}catch{return undefined;}};
 const writeStoredRatio=(key:string,ratio:number)=>{try{const map=JSON.parse(localStorage.getItem(RATIO_STORE)??'{}') as Record<string,number>;if(!(key in map)){const keys=Object.keys(map);for(const stale of keys.slice(0,Math.max(0,keys.length-199)))delete map[stale];}map[key]=ratio;localStorage.setItem(RATIO_STORE,JSON.stringify(map));}catch{/* 写不进（隐私模式等）就放弃记忆 */}};
 /** Owns only presentation and input. The caller retains loading, authorization and progress. */
-export function MediaSurface({children,settings,actions,audio=false,title,artwork,artworkUrl,subtitle,episode,ratioKey}:{children:ReactNode;settings?:ReactNode;actions?:ReactNode;audio?:boolean;title?:string;artwork?:ReactNode;artworkUrl?:string;subtitle?:string;episode?:string;ratioKey?:string}) {
+export function MediaSurface({children,settings,actions,audio=false,title,artwork,artworkUrl,subtitle,episode,ratioKey,hintRatio}:{children:ReactNode;settings?:ReactNode;actions?:ReactNode;audio?:boolean;title?:string;artwork?:ReactNode;artworkUrl?:string;subtitle?:string;episode?:string;ratioKey?:string;hintRatio?:number}) {
  const root=useRef<HTMLDivElement>(null),menuButton=useRef<HTMLButtonElement>(null);
  /* 按钮常驻（videoBarPersistent）只作用于视频：音声表面本就恒显控件。 */
  const persistent=!audio&&useContext(PreferenceSettingsContext).videoBarPersistent===true;
- const [media,setMedia]=useState<HTMLMediaElement|null>(null),[playing,setPlaying]=useState(false),[position,setPosition]=useState(0),[duration,setDuration]=useState(0),[volume,setVolume]=useState(1),[open,setOpen]=useState(false),[error,setError]=useState(''),[ratio,setRatio]=useState<number|undefined>(()=>ratioKey?readStoredRatio(ratioKey):undefined),[boost,setBoost]=useState(false);
+ const [media,setMedia]=useState<HTMLMediaElement|null>(null),[playing,setPlaying]=useState(false),[position,setPosition]=useState(0),[duration,setDuration]=useState(0),[volume,setVolume]=useState(1),[open,setOpen]=useState(false),[error,setError]=useState(''),[ratio,setRatio]=useState<number|undefined>(()=>ratioKey?(readStoredRatio(ratioKey)??hintRatio):undefined),[boost,setBoost]=useState(false);
  const [awake,setAwake]=useState(true),[focused,setFocused]=useState(false),[native,setNative]=useState(false),[target,setTarget]=useState<number|null>(null);
  const [full,setFull]=useState(carryFull),[realFull,setRealFull]=useState(false),[flash,setFlash]=useState<''|'back'|'forward'>(''),[buffered,setBuffered]=useState(0),[portraitViewport,setPortraitViewport]=useState(()=>typeof matchMedia==='function'&&matchMedia('(orientation:portrait)').matches);
  const idle=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),held=useRef(false),targetRef=useRef<number|null>(null);
@@ -29,8 +29,8 @@ export function MediaSurface({children,settings,actions,audio=false,title,artwor
  const reveal=()=>{setAwake(true);clearTimeout(idle.current);idle.current=setTimeout(()=>setAwake(false),2800);};
  useEffect(()=>{reveal();return()=>clearTimeout(idle.current);},[playing,open]);
  useEffect(()=>()=>{clearTimeout(singleTap.current);clearTimeout(flashTimer.current);},[]);
- /* 换作品（ratioKey 变化）时改按新作品重摆比例；学到真实比例（元数据或清单提示）后写回记忆。 */
- useEffect(()=>{setRatio(ratioKey?readStoredRatio(ratioKey):undefined);},[ratioKey]);
+ /* 换作品（ratioKey 变化）时改按新作品重摆比例（记忆优先，缺记忆用载荷 ratio 提示）；学到真实比例（元数据或清单提示）后写回记忆。 */
+ useEffect(()=>{setRatio(ratioKey?(readStoredRatio(ratioKey)??hintRatio):undefined);},[ratioKey,hintRatio]);
  useEffect(()=>{if(ratioKey&&ratio!==undefined)writeStoredRatio(ratioKey,ratio);},[ratioKey,ratio]);
  const cancelHold=()=>{clearTimeout(hold.current);hold.current=undefined;pointer.current=undefined;if(media&&previousRate.current!==undefined){media.playbackRate=previousRate.current;previousRate.current=undefined;}setBoost(false);};
  useEffect(()=>{if(open)root.current?.querySelector<HTMLButtonElement>('.media-settings header button')?.focus({preventScroll:true});},[open]);

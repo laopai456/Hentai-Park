@@ -219,6 +219,7 @@ export type ReaderPayload = ApiChapter & {
   workTitle: string;
   category: string;
   format?: string;
+  ratio?: number;
   mediaChoices?: MediaChoiceItem[];
   offlineTaskId?: string;
   partialOfflineTaskId?: string;
