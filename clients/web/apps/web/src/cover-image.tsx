@@ -67,6 +67,32 @@ if (typeof window !== 'undefined') {
   });
 }
 
+// 原生懒加载只会推迟图片 GET，不会推迟其前的授权请求：离屏封面先门控，接近视口（400px 预载距）再申请 token
+const pendingCovers = new WeakMap<Element, () => void>();
+let coverObserver: IntersectionObserver | undefined;
+
+function loadWhenNear(element: Element | null, load: () => void) {
+  if (!element || typeof IntersectionObserver === 'undefined') {
+    load();
+    return;
+  }
+  const observer = coverObserver ??= new IntersectionObserver((entries, self) => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting) continue;
+      const start = pendingCovers.get(target);
+      pendingCovers.delete(target);
+      self.unobserve(target);
+      start?.();
+    }
+  }, { rootMargin: '400px' });
+  pendingCovers.set(element, load);
+  observer.observe(element);
+  return () => {
+    observer.unobserve(element);
+    pendingCovers.delete(element);
+  };
+}
+
 /**
  * 1-RTT Image Component: uses deterministic `/api/v1/media/direct/:authorizationId` directly in `<img>`
  * (zero `POST /api/v1/media/tokens` preflight storm, zero JS ReadableStream/Blob duplication, native HTTP cache).
@@ -98,6 +124,7 @@ export function CoverImage({
   const [error, setError] = useState<string>();
   const [unblurred, setUnblurred] = useState(false);
   const [, setBuster] = useState(cacheVersion);
+  const container = useRef<HTMLDivElement>(null);
   // 失败原因复核是异步的：重试后丢弃迟到结果，避免覆盖新一轮加载的状态。
   const attemptRef = useRef(attempt);
   attemptRef.current = attempt;
@@ -115,18 +142,23 @@ export function CoverImage({
     setFallbackToken(undefined);
     if (direct) return;
     const abort = new AbortController();
-    void api
-      .mediaToken(authorization, abort.signal)
-      .then((grant) => {
-        if (!abort.signal.aborted) setFallbackToken(grant.token);
-      })
-      .catch((reason) => {
-        if (!abort.signal.aborted) {
-          setError(reason instanceof Error ? reason.message : t('图片加载失败，请重试。'));
-        }
-      });
-    return () => abort.abort();
-  }, [direct, authorization.authorizationId, authorization.resourceKey, attempt]);
+    const stopWatching = loadWhenNear(eager ? null : container.current, () => {
+      void api
+        .mediaToken(authorization, abort.signal)
+        .then((grant) => {
+          if (!abort.signal.aborted) setFallbackToken(grant.token);
+        })
+        .catch((reason) => {
+          if (!abort.signal.aborted) {
+            setError(reason instanceof Error ? reason.message : t('图片加载失败，请重试。'));
+          }
+        });
+    });
+    return () => {
+      stopWatching?.();
+      abort.abort();
+    };
+  }, [direct, eager, authorization.authorizationId, authorization.resourceKey, attempt]);
 
   const base = direct ?? (fallbackToken ? mediaUrl(fallbackToken) : undefined);
   let resolvedSrc = base;
@@ -139,6 +171,7 @@ export function CoverImage({
 
   return (
     <div
+      ref={container}
       className={'authorized-image ' + className}
       data-unblurred={unblurred ? 'true' : undefined}
     >
