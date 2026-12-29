@@ -444,23 +444,29 @@ impl SourceService {
         else {
             return Ok(false);
         };
-        let plan = {
-            let mut db = store.lock().map_err(storage)?;
-            match queue::plan(&db, &source, &work) {
-                Ok(plan) => plan,
-                Err(_) => {
-                    let _ = queue::record_failure(&mut db, &source, &work, None);
-                    return Err(SourceFailure::Storage);
+        let mut complete = false;
+        loop {
+            request.check().map_err(|_| SourceFailure::Cancelled)?;
+            let plan = {
+                let mut db = store.lock().map_err(storage)?;
+                match queue::plan(&db, &source, &work) {
+                    Ok(plan) => plan,
+                    Err(queue::Error::Unavailable) => {
+                        return Ok(complete);
+                    }
+                    Err(_) => {
+                        if !request.cancelled.is_cancelled() {
+                            let _ = queue::record_failure(&mut db, &source, &work, None);
+                        }
+                        return Err(SourceFailure::Storage);
+                    }
                 }
-            }
-        };
-        let selection = (plan.media == "video").then_some(&plan.selection);
-        let result = (|| {
-            if plan.chapters.is_empty() {
-                return Err(SourceFailure::Unsupported);
-            }
-            let mut complete = false;
-            for (chapter, title) in &plan.chapters {
+            };
+            let Some((chapter, title)) = plan.chapters.first() else {
+                return Ok(complete);
+            };
+            let selection = (plan.media == "video").then_some(&plan.selection);
+            let result = (|| {
                 let job = ChapterJob {
                     store: &store,
                     service: self,
@@ -483,19 +489,42 @@ impl SourceService {
                 };
                 request.check().map_err(|_| SourceFailure::Cancelled)?;
                 let mut db = store.lock().map_err(storage)?;
-                complete = queue::finish_chapter(&mut db, &source, &work, chapter, bytes, video.as_deref(), selection)
-                    .map_err(|_| SourceFailure::Storage)?;
-            }
-            Ok(complete)
-        })();
-        if result.is_err() && !request.cancelled.is_cancelled() {
-            let mut db = store.lock().map_err(storage)?;
-            if !queue::record_failure(&mut db, &source, &work, selection).map_err(|_| SourceFailure::Storage)? {
-                // 书库已接受其他窗口的选择，由调度器领取最新任务。
-                return Ok(false);
+                queue::finish_chapter(
+                    &mut db,
+                    &source,
+                    &work,
+                    chapter,
+                    bytes,
+                    video.as_deref(),
+                    selection,
+                )
+                .map_err(|_| SourceFailure::Storage)
+            })();
+            match result {
+                Ok(finished) => {
+                    complete = finished;
+                    if finished {
+                        return Ok(true);
+                    }
+                }
+                Err(error) => {
+                    if request.cancelled.is_cancelled() {
+                        return Err(SourceFailure::Cancelled);
+                    }
+                    let mut db = store.lock().map_err(storage)?;
+                    if matches!(error, SourceFailure::Cancelled) {
+                        return Ok(false);
+                    }
+                    if !queue::record_failure(&mut db, &source, &work, selection)
+                        .map_err(|_| SourceFailure::Storage)?
+                    {
+                        // 书库已接受其他窗口的选择，由调度器领取最新任务。
+                        return Ok(false);
+                    }
+                    return Err(error);
+                }
             }
         }
-        result
     }
 }
 
