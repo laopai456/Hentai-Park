@@ -647,30 +647,34 @@ export class MediaProxy {
   ): MediaFetch {
     const outHeaders = new Headers({
       'content-type': cached.mime,
-      'content-length': String(cached.bytes.length),
       'cache-control': 'private, max-age=3600',
-      'accept-ranges': 'bytes',
       etag: cached.etag,
     });
     if (!requestHeaders.get('range') && requestHeaders.get('if-none-match') === cached.etag) {
-      outHeaders.delete('content-length');
+      outHeaders.set('accept-ranges', 'bytes');
       return { status: 304, headers: outHeaders, body: null };
     }
+    return this.serveBytes(cached.bytes, outHeaders, requestHeaders.get('range'), method);
+  }
+
+  // 按给定字节串统一裁决 200/206/416——改写后的清单字节与缓存字节共用同一套 Range 语义
+  private serveBytes(bytes: Uint8Array, outHeaders: Headers, range: string | null, method: string): MediaFetch {
+    outHeaders.set('accept-ranges', 'bytes');
+    outHeaders.set('content-length', String(bytes.length));
     let status = 200;
-    let body: Uint8Array = cached.bytes;
-    const range = requestHeaders.get('range');
+    let body = bytes;
     if (range && method !== 'HEAD') {
       const match = /^bytes=(\d*)-(\d*)$/.exec(range);
-      const start = match?.[1] ? Number(match[1]) : match?.[2] ? Math.max(0, cached.bytes.length - Number(match[2])) : NaN;
-      const end = match?.[1] && match[2] ? Math.min(cached.bytes.length - 1, Number(match[2])) : cached.bytes.length - 1;
-      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= cached.bytes.length || end < start) {
-        outHeaders.set('content-range', `bytes */${cached.bytes.length}`);
+      const start = match?.[1] ? Number(match[1]) : match?.[2] ? Math.max(0, bytes.length - Number(match[2])) : NaN;
+      const end = match?.[1] && match[2] ? Math.min(bytes.length - 1, Number(match[2])) : bytes.length - 1;
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= bytes.length || end < start) {
+        outHeaders.set('content-range', `bytes */${bytes.length}`);
         outHeaders.set('content-length', '0');
         return { status: 416, headers: outHeaders, body: null };
       }
-      body = cached.bytes.subarray(start, end + 1);
+      body = bytes.subarray(start, end + 1);
       status = 206;
-      outHeaders.set('content-range', `bytes ${start}-${end}/${cached.bytes.length}`);
+      outHeaders.set('content-range', `bytes ${start}-${end}/${bytes.length}`);
       outHeaders.set('content-length', String(body.length));
     }
     return {
@@ -830,7 +834,10 @@ export class MediaProxy {
     // MP4 ByteRangeCache lookup for small probe/moov ranges (<= 2 MiB)。playlist 标志是 grant 级的，
     // 不能拿来排除分片；按 URL 是否登记在播放列表集合判定
     const isPlaylistUrl = this.playlists.get(token)?.has(canonical) ?? false;
-    const rangeCacheKey = !grant.image && !isPlaylistUrl && range && method === 'GET' ? `${grant.source}|${canonical}|${range}` : undefined;
+    // HLS 改写会变字节偏移：清单一律整单取回、禁止透传上游 Range（partial 文档不可当 manifest 解析）
+    const playlistUrlKnown = isPlaylistUrl || /\.m3u8(?:\?|$)/i.test(canonical);
+    const upstreamRange = grant.image || playlistUrlKnown ? undefined : (range ?? undefined);
+    const rangeCacheKey = !grant.image && upstreamRange && method === 'GET' ? `${grant.source}|${canonical}|${upstreamRange}` : undefined;
     if (rangeCacheKey) {
       const hit = this.rangeCache.get(rangeCacheKey);
       if (hit && hit.expires > this.now()) {
@@ -874,8 +881,9 @@ export class MediaProxy {
 
     // 清单旁路缓存早退：master（含 STREAM-INF）与 VOD（含 ENDLIST）清单写入时标记 long，
     // 新鲜期内直接按缓存原文改写返回、不回源——详情页预取正是靠它让观看页挂载后的清单请求全部命中。
-    // 直播媒体清单不标记不早退，保持逐次回源的跟随性；命中后按当前 token 重跑改写保证映射一致
-    if (isPlaylistUrl && !range && method === 'GET' && !grant.image && !grant.attachment) {
+    // 直播媒体清单不标记不早退，保持逐次回源的跟随性；命中后按当前 token 重跑改写保证映射一致；
+    // Range 请求同样命中——改写出口按重写后字节统一裁决 206/416
+    if (isPlaylistUrl && method === 'GET' && !grant.image && !grant.attachment) {
       const cached = this.playlistCache.get(`${grant.source}|${canonical}`);
       if (cached && cached.long && cached.expires > this.now()) {
         return this.rewritePlaylist(
@@ -886,6 +894,8 @@ export class MediaProxy {
           cached.base,
           200,
           new Headers({ 'content-type': 'application/vnd.apple.mpegurl' }),
+          requestHeaders.has('if-range') ? null : range,
+          method,
         );
       }
     }
@@ -900,7 +910,7 @@ export class MediaProxy {
         ...(this.controllers.has(token) ? [this.controllers.get(token)!.signal] : []),
       ]),
     };
-    if (range && !grant.image) init.headers = { range };
+    if (upstreamRange) init.headers = { range: upstreamRange };
 
     const inline =
       grant.inlineCaption !== undefined
@@ -924,7 +934,7 @@ export class MediaProxy {
     const response = grant.attachment
       ? await grant.attachment.read({
           signal: init.signal ?? undefined,
-          range: grant.image ? undefined : (range ?? undefined),
+          range: upstreamRange,
           method: init.method === 'HEAD' ? 'HEAD' : 'GET',
         })
       : inline ??
@@ -933,12 +943,12 @@ export class MediaProxy {
           : grant.fetchResource
             ? await grant.fetchResource(canonical, {
                 signal: init.signal ?? undefined,
-                range: grant.image ? undefined : (range ?? undefined),
+                range: upstreamRange,
                 method: init.method === 'HEAD' ? 'HEAD' : 'GET',
               })
             : await fetchPinnedResource(canonical, grant.scope === 'session' || grant.image ? undefined : grant.domains, {
                 signal: init.signal ?? undefined,
-                headers: range && !grant.image ? { range } : undefined,
+                headers: upstreamRange ? { range: upstreamRange } : undefined,
                 method: init.method === 'HEAD' ? 'HEAD' : 'GET',
                 allowPort: grant.image === true,
               }));
@@ -991,7 +1001,17 @@ export class MediaProxy {
       return this.serveCachedImage({ bytes: Buffer.from(decoded.bytes), mime: decoded.mime, etag }, requestHeaders, method);
     }
 
-    const isKnownPlaylist = isPlaylistUrl;
+    // 无扩展名清单可能只在带 Range 的响应里才暴露 mpegurl 类型；一旦归类即登记，上游若回 206/416
+    // 说明拿到的是部分文档——取消后整单重取（重取时 URL 已登记，upstreamRange 为空），绝不把片段当 manifest
+    const isKnownPlaylist = playlistUrlKnown || /mpegurl/i.test(response.headers.get('content-type') ?? '');
+    if (isKnownPlaylist) {
+      this.playlists.get(token)?.add(canonical);
+      if (response.status === 206 || response.status === 416) {
+        await response.body?.cancel().catch(() => {});
+        if (upstreamRange) return this.fetchContent(token, headers, method, resourceId, sessionId, signal, retried);
+        throw Object.assign(new Error('incomplete upstream playlist'), { statusCode: 502 });
+      }
+    }
     const decodedResponse =
       method === 'HEAD'
         ? response
@@ -1020,7 +1040,11 @@ export class MediaProxy {
     outHeaders.set('cache-control', 'private, no-store');
     if (playlist) {
       outHeaders.set('content-type', 'application/vnd.apple.mpegurl');
-      outHeaders.delete('content-length');
+      // 上游验证器不描述改写后的字节：清掉失效的 Range/缓存验证头，改写出口统一重填
+      outHeaders.set('accept-ranges', 'bytes');
+      for (const name of ['content-range', 'content-length', 'content-encoding', 'etag', 'last-modified']) {
+        outHeaders.delete(name);
+      }
     }
 
     if (method !== 'HEAD' && response.ok && playlist) {
@@ -1079,7 +1103,17 @@ export class MediaProxy {
           this.playlistCache.delete(oldest);
         }
       }
-      return this.rewritePlaylist(token, grant, canonical, text, playlistBase, response.status, outHeaders);
+      return this.rewritePlaylist(
+        token,
+        grant,
+        canonical,
+        text,
+        playlistBase,
+        response.status,
+        outHeaders,
+        requestHeaders.has('if-range') ? null : range,
+        method,
+      );
     }
 
     // Populate MP4 ByteRangeCache for bounded small Range responses (<= 2 MiB, e.g. moov atom probe)
@@ -1140,7 +1174,8 @@ export class MediaProxy {
   }
 
   // 清单改写：逐行把上游 URI 换成当前 token 的授权链资源 URL，登记子资源 ID 并填充资源集。
-  // 回源后的清单分支与回源前的清单缓存早退共用本方法（早退的 status 恒为 200）
+  // 回源后的清单分支与回源前的清单缓存早退共用本方法（早退的 status 恒为 200）。
+  // range 已由调用方剥掉 If-Range（上游验证器不描述改写后字节）；出口 serveBytes 按重写后字节裁决 Range
   private async rewritePlaylist(
     token: string,
     grant: MediaGrant,
@@ -1149,6 +1184,8 @@ export class MediaProxy {
     playlistBase: string,
     status: number,
     outHeaders: Headers,
+    range: string | null,
+    method: string,
   ): Promise<MediaFetch> {
     const ids = this.resourceIds.get(token)!;
     const reverse = this.urlToResourceId.get(token)!;
@@ -1212,18 +1249,8 @@ export class MediaProxy {
       }
     }
     const body = new TextEncoder().encode(lines.join('\n'));
-    outHeaders.delete('content-length');
     outHeaders.set('content-type', 'application/vnd.apple.mpegurl');
-    return {
-      status,
-      headers: outHeaders,
-      body: new ReadableStream({
-        start(controller) {
-          controller.enqueue(body);
-          controller.close();
-        },
-      }),
-    };
+    return this.serveBytes(body, outHeaders, range, method);
   }
 
   private async fillSegmentCache(key: string, stream: ReadableStream<Uint8Array>, contentType: string): Promise<void> {
